@@ -18,6 +18,7 @@ import {
   Tv,
   Users,
 } from 'lucide-react'
+import { ActorAvatar } from '../components/common/ActorAvatar'
 import { DramaCarousel } from '../components/common/DramaCarousel'
 import { SmartImage } from '../components/common/SmartImage'
 import { CommentsSection } from '../components/drama/CommentsSection'
@@ -549,30 +550,31 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-lg font-extrabold text-white">
                 <Users className="h-5 w-5 text-[#f5b301]" />
-                <span>فريق العمل والأبطال</span>
+                <span>الممثلون وفريق العمل</span>
               </h2>
               <button
                 type="button"
                 onClick={() => navigate({ route: 'characters' })}
                 className="rounded-full bg-white/8 px-3.5 py-1.5 text-xs font-bold text-[#f5b301] transition hover:bg-white/15"
               >
-                أفضل الشخصيات
+                أفضل الممثلين
               </button>
             </div>
             {drama.cast.length === 0 ? (
               <p className="py-10 text-center text-sm text-[#a3a3b5]">
-                لم تُضَف بيانات فريق العمل بعد.
+                لم تُضَف بيانات الممثلين وفريق العمل بعد.
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {drama.cast.map((member) => {
                   const charId = slugifyCharacter(member.nameEn, member.nameAr)
                   const isCharLiked = likedCharacterIds.includes(charId)
+                  const displayName = member.nameEn || member.nameAr
                   const subLabel =
-                    member.nameEn && member.nameEn !== member.nameAr
+                    member.nameAr && member.nameAr !== member.nameEn
                       ? member.role
-                        ? `${member.nameEn} · ${member.role}`
-                        : member.nameEn
+                        ? `${member.nameAr} · ${member.role}`
+                        : member.nameAr
                       : member.role || ''
                   return (
                     <div
@@ -583,12 +585,15 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
                       onKeyDown={(e) => e.key === 'Enter' && openCharacter(charId)}
                       className="flex cursor-pointer items-center gap-3 rounded-2xl border border-white/6 bg-[#0b0b0f]/75 p-3 transition hover:border-[#f5b301]/40"
                     >
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e50914] to-[#7a0a12] text-sm font-black uppercase text-white">
-                        {(member.nameAr || member.nameEn).slice(0, 1)}
-                      </div>
+                      <ActorAvatar
+                        src={member.profileUrl}
+                        name={displayName}
+                        className="h-11 w-11 border border-white/10"
+                        textClassName="text-sm"
+                      />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-bold text-white" dir="auto">
-                          {member.nameEn || member.nameAr}
+                          {displayName}
                         </p>
                         {subLabel && (
                           <p className="truncate text-[11px] text-[#a3a3b5]" dir="auto">

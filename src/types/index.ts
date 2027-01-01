@@ -30,6 +30,7 @@ export interface CastMember {
   nameAr: string
   nameEn: string
   role?: string
+  profileUrl?: string
 }
 
 export interface CharacterSummary {
@@ -37,6 +38,7 @@ export interface CharacterSummary {
   nameAr: string
   nameEn: string
   role?: string
+  profileUrl?: string
   dramaIds: string[]
   seriesIds: string[]
   movieIds: string[]

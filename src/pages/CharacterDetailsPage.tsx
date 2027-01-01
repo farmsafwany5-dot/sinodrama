@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Clapperboard, Film, Heart, Loader2, Tv } from 'lucide-react'
+import { ActorAvatar } from '../components/common/ActorAvatar'
 import { DramaCard } from '../components/common/DramaCard'
 import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
@@ -17,28 +18,28 @@ export function CharacterDetailsPage({ characterId }: CharacterDetailsPageProps)
   const [tmdbCredits, setTmdbCredits] = useState<TmdbPersonCredits | null>(null)
   const [tmdbLoading, setTmdbLoading] = useState(false)
 
-  const character = useMemo(
+  const actor = useMemo(
     () => aggregateCharacters(dramas).find((c) => c.id === characterId),
     [characterId, dramas],
   )
 
   const works = useMemo(
-    () => (character ? getCharacterWorks(character, dramas) : { series: [], movies: [] }),
-    [character, dramas],
+    () => (actor ? getCharacterWorks(actor, dramas) : { series: [], movies: [] }),
+    [actor, dramas],
   )
 
-  const liked = character ? likedCharacterIds.includes(character.id) : false
+  const liked = actor ? likedCharacterIds.includes(actor.id) : false
 
   // Optionally enrich actor filmography (TV series & Movies) from TMDB when key is configured
   useEffect(() => {
     let cancelled = false
     const apiKey = settings.tmdbApiKey.trim()
-    if (!character || !apiKey) {
+    if (!actor || !apiKey) {
       setTmdbCredits(null)
       return
     }
     setTmdbLoading(true)
-    void fetchTmdbPersonFilmography(character.nameEn || character.nameAr, apiKey)
+    void fetchTmdbPersonFilmography(actor.nameEn || actor.nameAr, apiKey)
       .then((data) => {
         if (!cancelled) setTmdbCredits(data)
       })
@@ -48,24 +49,25 @@ export function CharacterDetailsPage({ characterId }: CharacterDetailsPageProps)
     return () => {
       cancelled = true
     }
-  }, [character, settings.tmdbApiKey])
+  }, [actor, settings.tmdbApiKey])
 
-  if (!character) {
+  if (!actor) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center px-4 pt-20 text-center">
-        <h1 className="text-2xl font-black text-white">الشخصية غير موجودة</h1>
+        <h1 className="text-2xl font-black text-white">الممثل غير موجود</h1>
         <button
           type="button"
           onClick={() => navigate({ route: 'characters' })}
           className="mt-5 rounded-full bg-[#e50914] px-6 py-2.5 text-xs font-extrabold text-white"
         >
-          العودة إلى أفضل الشخصيات
+          العودة إلى أفضل الممثلين
         </button>
       </main>
     )
   }
 
-  const totalLikes = character.baseLikes + (liked ? 1 : 0)
+  const displayName = actor.nameEn || actor.nameAr
+  const totalLikes = actor.baseLikes + (liked ? 1 : 0)
   const totalSeriesCount = works.series.length + (tmdbCredits?.series.length ?? 0)
   const totalMoviesCount = works.movies.length + (tmdbCredits?.movies.length ?? 0)
 
@@ -77,40 +79,35 @@ export function CharacterDetailsPage({ characterId }: CharacterDetailsPageProps)
         className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/20"
       >
         <ArrowRight className="h-3.5 w-3.5" />
-        <span>أفضل الشخصيات</span>
+        <span>أفضل الممثلين</span>
       </button>
 
       {/* Profile Header */}
       <section className="flex flex-col items-center gap-5 rounded-3xl border border-white/8 bg-gradient-to-l from-[#15151d] via-[#15151d] to-[#e50914]/15 p-6 text-center sm:flex-row sm:text-right">
-        {tmdbCredits?.profileUrl ? (
-          <img
-            src={tmdbCredits.profileUrl}
-            alt={character.nameEn || character.nameAr}
-            className="h-28 w-28 shrink-0 rounded-full border-2 border-[#f5b301]/60 object-cover shadow-xl sm:h-32 sm:w-32"
-          />
-        ) : (
-          <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-full border-2 border-white/15 bg-gradient-to-br from-[#e50914] to-[#60070e] text-4xl font-black uppercase text-white shadow-xl sm:h-32 sm:w-32">
-            {(character.nameEn || character.nameAr).slice(0, 1)}
-          </div>
-        )}
+        <ActorAvatar
+          src={actor.profileUrl || tmdbCredits?.profileUrl}
+          name={displayName}
+          className="h-28 w-28 border-2 border-[#f5b301]/60 shadow-xl sm:h-32 sm:w-32"
+          textClassName="text-4xl"
+        />
 
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-black text-white sm:text-3xl" dir="auto">
-            {character.nameEn || character.nameAr}
+            {displayName}
           </h1>
-          {character.nameAr && character.nameAr !== character.nameEn && (
-            <p className="mt-0.5 text-sm font-semibold text-[#a3a3b5]">{character.nameAr}</p>
+          {actor.nameAr && actor.nameAr !== actor.nameEn && (
+            <p className="mt-0.5 text-sm font-semibold text-[#a3a3b5]">{actor.nameAr}</p>
           )}
-          {character.role && (
+          {actor.role && (
             <p className="mt-1 text-xs font-bold text-[#f5b301]" dir="auto">
-              أبرز دور: {character.role}
+              أبرز دور: {actor.role}
             </p>
           )}
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
             <button
               type="button"
-              onClick={() => toggleCharacterLike(character.id, character.nameEn || character.nameAr)}
+              onClick={() => toggleCharacterLike(actor.id, displayName)}
               className={`inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-xs font-extrabold transition ${
                 liked
                   ? 'border-[#e50914]/70 bg-[#e50914]/20 text-white shadow-lg shadow-[#e50914]/20'

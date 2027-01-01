@@ -30,6 +30,7 @@ export function aggregateCharacters(dramas: Drama[]): CharacterSummary[] {
           nameAr: member.nameAr || member.nameEn,
           nameEn: member.nameEn || member.nameAr,
           role: member.role,
+          profileUrl: member.profileUrl?.trim() || undefined,
           dramaIds: [drama.id],
           seriesIds: isMovie ? [] : [drama.id],
           movieIds: isMovie ? [drama.id] : [],
@@ -45,6 +46,9 @@ export function aggregateCharacters(dramas: Drama[]): CharacterSummary[] {
           existing.baseLikes += Math.round(drama.likesCount * 0.05) + 45
         }
         if (!existing.role && member.role) existing.role = member.role
+        if (!existing.profileUrl && member.profileUrl?.trim()) {
+          existing.profileUrl = member.profileUrl.trim()
+        }
       }
     }
   }

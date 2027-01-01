@@ -665,8 +665,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       notify(
         nowLiked ? 'success' : 'info',
         nowLiked
-          ? `تم الإعجاب بـ ${characterName || 'الشخصية'} ❤️`
-          : `تم إلغاء الإعجاب بـ ${characterName || 'الشخصية'}`,
+          ? `تم الإعجاب بـ ${characterName || 'الممثل'} ❤️`
+          : `تم إلغاء الإعجاب بـ ${characterName || 'الممثل'}`,
       )
     },
     [likedCharacterIds, notify],

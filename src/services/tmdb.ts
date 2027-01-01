@@ -286,9 +286,16 @@ interface RawTvDetailsResponse {
   genres?: Array<{ id: number; name?: string }>
   networks?: Array<{ name?: string }>
   credits?: {
-    cast?: Array<{ name?: string; original_name?: string; character?: string }>
+    cast?: Array<{
+      name?: string
+      original_name?: string
+      character?: string
+      profile_path?: string | null
+    }>
   }
 }
+
+const TMDB_IMG_PROFILE = 'https://image.tmdb.org/t/p/w185'
 
 /**
  * Fetch complete TV series details in Arabic with automatic English fallback for missing titles/overviews
@@ -302,29 +309,25 @@ export async function fetchTmdbSeriesDetails(
     throw new Error('رقم TMDB غير صالح. يجب أن يكون أرقاماً فقط مثل 210733.')
   }
 
-  const cacheKey = `tmdb_tv_details_v3_${cleanId}`
+  const cacheKey = `tmdb_tv_details_v4_${cleanId}`
   const cached = await cacheDb.get<TmdbCacheEntry<TmdbSeriesDetails>>(cacheKey)
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
     return { details: cached.data, fromCache: true }
   }
 
-  const [arData, enData] = await Promise.all([
+  const [arData, enData, creditsEn] = await Promise.all([
     tmdbFetch<RawTvDetailsResponse>(`/tv/${cleanId}`, rawKey, {
       language: 'ar-SA',
     }),
     tmdbFetch<RawTvDetailsResponse>(`/tv/${cleanId}`, rawKey, {
       language: 'en-US',
-      append_to_response: 'credits',
     }).catch(() => null),
-  ])
-
-  const creditsEn =
-    enData?.credits ??
-    (await tmdbFetch<NonNullable<RawTvDetailsResponse['credits']>>(
+    tmdbFetch<NonNullable<RawTvDetailsResponse['credits']>>(
       `/tv/${cleanId}/credits`,
       rawKey,
       { language: 'en-US' },
-    ).catch(() => null))
+    ).catch(() => null),
+  ])
 
   const arOverview = (arData.overview || '').trim()
   const enOverview = (enData?.overview || '').trim()
@@ -345,17 +348,19 @@ export async function fetchTmdbSeriesDetails(
   const mergedGenres = [...(arData.genres ?? []), ...(enData?.genres ?? [])]
   const combinedHint = `${titleEn} ${arOverview} ${enOverview}`
 
-  // Always use English credits (name & character) so no Chinese characters leak into the Arabic UI
+  // Always fetch English credits (/tv/{id}/credits?language=en-US), use Latin actor.name & w185 profile_path
   const rawCast = creditsEn?.cast ?? []
   const cast: CastMember[] = rawCast
-    .slice(0, 8)
-    .map((member) => {
-      const englishName = (member.name || '').trim() || (member.original_name || '').trim()
-      const englishRole = (member.character || '').trim()
+    .slice(0, 12)
+    .map((actor) => {
+      const latinName = (actor.name || '').trim() || (actor.original_name || '').trim()
+      const englishRole = (actor.character || '').trim()
+      const profilePath = actor.profile_path?.trim()
       return {
-        nameAr: englishName,
-        nameEn: englishName,
+        nameAr: latinName,
+        nameEn: latinName,
         role: englishRole || undefined,
+        profileUrl: profilePath ? `${TMDB_IMG_PROFILE}${profilePath}` : undefined,
       }
     })
     .filter((c) => Boolean(c.nameEn))

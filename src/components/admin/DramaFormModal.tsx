@@ -14,15 +14,17 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react'
+import { ActorAvatar } from '../common/ActorAvatar'
 import { useApp } from '../../context/AppContext'
 import { formatFileSize, localSubtitleDb, localVideoDb } from '../../services/storage'
 import { decodeSubtitleBuffer, parseSubtitles } from '../../services/subtitleUtils'
 import { fetchTmdbSeriesDetails, searchTmdbSeries } from '../../services/tmdb'
 import type { TmdbSearchResult, TmdbSeriesDetails } from '../../services/tmdb'
 import { GENRE_OPTIONS, PLATFORM_OPTIONS } from '../../types'
-import type { Drama, DramaStatus, Episode, VideoSourceType } from '../../types'
+import type { CastMember, Drama, DramaStatus, Episode, VideoSourceType } from '../../types'
 
 interface DramaFormModalProps {
   initialDrama?: Drama | null
@@ -133,16 +135,30 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   const [backdrop, setBackdrop] = useState(initialDrama?.backdrop ?? '/images/blue-moon.jpg')
   const [synopsis, setSynopsis] = useState(initialDrama?.synopsis ?? '')
   const [genres, setGenres] = useState<string[]>(initialDrama?.genres ?? ['رومانسي'])
-  const [castText, setCastText] = useState(
-    initialDrama?.cast
-      .map((c) => (c.role ? `${c.nameAr}|${c.nameEn}|${c.role}` : `${c.nameAr}|${c.nameEn}`))
-      .join(', ') ?? '',
+  const [castList, setCastList] = useState<CastMember[]>(() =>
+    (initialDrama?.cast ?? []).map((c) => ({ ...c })),
   )
   const [featured, setFeatured] = useState(Boolean(initialDrama?.featured))
   const [isShortDrama, setIsShortDrama] = useState(Boolean(initialDrama?.isShortDrama))
   const [episodes, setEpisodes] = useState<Episode[]>(
     initialDrama?.episodes.length ? initialDrama.episodes : [createEmptyEpisode(1, tempId)],
   )
+
+  const addCastMember = () => {
+    setCastList((prev) => [...prev, { nameAr: '', nameEn: '', role: '', profileUrl: '' }])
+  }
+
+  const updateCastMember = (index: number, patch: Partial<CastMember>) => {
+    if (typeof patch.profileUrl === 'string' && patch.profileUrl.trim().toLowerCase().startsWith('data:')) {
+      notify('error', 'يرجى استخدام رابط صورة مباشر (URL) وليس صورة Base64 لتجنب امتلاء التخزين.')
+      return
+    }
+    setCastList((prev) => prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item)))
+  }
+
+  const removeCastMember = (index: number) => {
+    setCastList((prev) => prev.filter((_, idx) => idx !== index))
+  }
 
   // TMDB autofill
   const [tmdbQuery, setTmdbQuery] = useState('')
@@ -193,11 +209,7 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
       setRating(Math.round((details.rating > 10 ? details.rating / 10 : details.rating) * 10) / 10)
     }
     if (details.cast.length > 0) {
-      setCastText(
-        details.cast
-          .map((c) => (c.role ? `${c.nameAr}|${c.nameEn}|${c.role}` : `${c.nameAr}|${c.nameEn}`))
-          .join(', '),
-      )
+      setCastList(details.cast.map((c) => ({ ...c })))
     }
     setTmdbResults([])
 
@@ -527,18 +539,23 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   }
 
   const buildDramaPayload = (epList: Episode[]): Drama => {
-    const parsedCast = castText
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((entry) => {
-        const [nameAr, nameEn, role] = entry.split('|').map((v) => v.trim())
+    const parsedCast: CastMember[] = castList
+      .map((member) => {
+        const cleanEn = (member.nameEn || '').trim()
+        const cleanAr = (member.nameAr || '').trim()
+        const cleanRole = (member.role || '').trim()
+        const rawUrl = (member.profileUrl || '').trim()
+        const safeUrl = rawUrl && !rawUrl.toLowerCase().startsWith('data:') ? rawUrl : ''
+        const primaryName = cleanEn || cleanAr
+        if (!primaryName) return null
         return {
-          nameAr: nameAr || nameEn,
-          nameEn: nameEn || nameAr,
-          role: role || undefined,
+          nameAr: cleanAr || primaryName,
+          nameEn: cleanEn || primaryName,
+          ...(cleanRole ? { role: cleanRole } : {}),
+          ...(safeUrl ? { profileUrl: safeUrl } : {}),
         }
       })
+      .filter((item): item is CastMember => item !== null)
 
     return {
       id: tempId,
@@ -1000,18 +1017,93 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
               className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2.5 text-white focus:border-[#e50914] focus:outline-none"
             />
           </label>
-          <label className="block space-y-1 text-xs">
-            <span className="font-bold text-[#d4d4e0]">
-              طاقم العمل (بصيغة: اسم عربي|English Name مفصولة بفاصلة)
-            </span>
-            <input
-              type="text"
-              value={castText}
-              onChange={(e) => setCastText(e.target.value)}
-              placeholder="مثال: شياو تشان|Xiao Zhan, باي لو|Bai Lu"
-              className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2.5 text-white focus:border-[#e50914] focus:outline-none"
-            />
-          </label>
+          <div className="space-y-2.5 rounded-2xl border border-white/10 bg-[#0b0b0f]/55 p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-[#f5b301]" />
+                <span className="font-bold text-[#d4d4e0]">
+                  الممثلون وفريق العمل ({castList.length})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={addCastMember}
+                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/20"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>إضافة ممثل</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-[#8f8fa3]">
+              تُجلب الأسماء اللاتينية والصور تلقائياً من TMDB، ويمكنك تعديل أو إضافة رابط صورة مباشر (URL فقط بدون Base64).
+            </p>
+
+            {castList.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-white/12 py-5 text-center text-[11px] text-[#8f8fa3]">
+                لا يوجد ممثلون مضافون حالياً. اجلب البيانات من TMDB أو اضغط «إضافة ممثل».
+              </div>
+            ) : (
+              <div className="max-h-80 space-y-2.5 overflow-y-auto pl-1">
+                {castList.map((member, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-col gap-2.5 rounded-xl border border-white/8 bg-[#15151d] p-2.5 sm:flex-row sm:items-start"
+                  >
+                    <div className="flex items-center justify-between gap-2 sm:flex-col sm:pt-1">
+                      <ActorAvatar
+                        src={member.profileUrl}
+                        name={member.nameEn || member.nameAr || '?'}
+                        className="h-11 w-11 border border-white/15"
+                        textClassName="text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeCastMember(idx)}
+                        aria-label="حذف الممثل"
+                        className="rounded-lg bg-red-500/12 p-1.5 text-red-400 transition hover:bg-red-500/25"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={member.nameEn}
+                        onChange={(e) => updateCastMember(idx, { nameEn: e.target.value })}
+                        placeholder="الاسم اللاتيني (مثال: Zhao Lusi)"
+                        className="w-full rounded-lg border border-white/10 bg-[#0b0b0f] px-2.5 py-2 text-[11px] text-white placeholder:text-[#6b6b80] focus:border-[#e50914] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={member.nameAr}
+                        onChange={(e) => updateCastMember(idx, { nameAr: e.target.value })}
+                        placeholder="الاسم بالعربية (اختياري)"
+                        className="w-full rounded-lg border border-white/10 bg-[#0b0b0f] px-2.5 py-2 text-[11px] text-white placeholder:text-[#6b6b80] focus:border-[#e50914] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        dir="auto"
+                        value={member.role ?? ''}
+                        onChange={(e) => updateCastMember(idx, { role: e.target.value })}
+                        placeholder="الدور / الشخصية (مثال: Sang Zhi)"
+                        className="w-full rounded-lg border border-white/10 bg-[#0b0b0f] px-2.5 py-2 text-[11px] text-white placeholder:text-[#6b6b80] focus:border-[#e50914] focus:outline-none"
+                      />
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={member.profileUrl ?? ''}
+                        onChange={(e) => updateCastMember(idx, { profileUrl: e.target.value })}
+                        placeholder="https://image.tmdb.org/t/p/w185/..."
+                        className="w-full rounded-lg border border-white/10 bg-[#0b0b0f] px-2.5 py-2 text-[11px] text-white placeholder:text-[#6b6b80] focus:border-[#f5b301] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Episodes & Multi-Servers */}
           <div className="space-y-3 border-t border-white/10 pt-4">

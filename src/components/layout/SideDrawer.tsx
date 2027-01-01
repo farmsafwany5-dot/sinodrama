@@ -63,7 +63,7 @@ const DRAWER_ITEMS: DrawerItem[] = [
   },
   {
     id: 'top-characters',
-    label: 'أفضل الشخصيات',
+    label: 'أفضل الممثلين',
     icon: Users,
     nav: { route: 'characters' },
     isActive: (c) => c.route === 'characters' || c.route === 'character',
