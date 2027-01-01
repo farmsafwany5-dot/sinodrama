@@ -1,6 +1,20 @@
 import { useState } from 'react'
-import { AlertCircle, CheckCircle2, Loader2, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  FolderOpen,
+  HardDrive,
+  Layers,
+  Loader2,
+  Plus,
+  Save,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useApp } from '../../context/AppContext'
+import { formatFileSize, localVideoDb } from '../../services/storage'
 import { fetchTmdbSeriesDetails, searchTmdbSeries } from '../../services/tmdb'
 import type { TmdbSearchResult, TmdbSeriesDetails } from '../../services/tmdb'
 import { GENRE_OPTIONS, PLATFORM_OPTIONS } from '../../types'
@@ -12,32 +26,38 @@ interface DramaFormModalProps {
   onSave: (drama: Drama) => void
 }
 
-function createEmptyEpisode(num: number, dramaId: string): Episode {
-  const id = `${dramaId}-ep-${Date.now()}-${num}`
+function detectVideoSourceType(url: string, fallback: VideoSourceType = 'mp4'): VideoSourceType {
+  const lower = url.trim().toLowerCase()
+  if (!lower) return fallback
+  if (lower.includes('.m3u8')) return 'hls'
+  if (lower.includes('youtube.com/') || lower.includes('youtu.be/')) return 'youtube'
+  if (lower.includes('.webm')) return 'webm'
+  if (lower.includes('.mp4')) return 'mp4'
+  return fallback
+}
+
+function createEmptyEpisode(
+  num: number,
+  dramaId: string,
+  titlePrefix = 'الحلقة',
+  durationMinutes = 45,
+): Episode {
+  const id = `${dramaId}-ep-${num}-${Math.random().toString(36).slice(2, 6)}`
   return {
     id,
     number: num,
-    titleAr: `الحلقة ${num}`,
-    durationMinutes: 45,
+    titleAr: `${titlePrefix} ${num}`,
+    durationMinutes,
     servers: [
       {
         id: `${id}-s1`,
-        name: 'سيرفر HLS رئيسي',
-        url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-        type: 'hls',
-        quality: 'متعددة',
+        name: 'السيرفر الرئيسي',
+        url: '',
+        type: 'mp4',
+        quality: 'HD',
       },
     ],
-    subtitles: [
-      {
-        id: `${id}-sub1`,
-        label: 'العربية (VTT)',
-        lang: 'ar',
-        url: '/subtitles/sample-ep1-ar.vtt',
-        format: 'vtt',
-        isDefault: true,
-      },
-    ],
+    subtitles: [],
   }
 }
 
@@ -77,6 +97,14 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   const [tmdbResults, setTmdbResults] = useState<TmdbSearchResult[]>([])
   const [tmdbNotice, setTmdbNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null)
 
+  // Bulk episode generator & local video picker state
+  const [bulkCount, setBulkCount] = useState<number>(initialDrama?.totalEpisodes || 25)
+  const [bulkPrefix, setBulkPrefix] = useState('الحلقة')
+  const [bulkDuration, setBulkDuration] = useState(45)
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null)
+  const [uploadingServerId, setUploadingServerId] = useState<string | null>(null)
+  const [localFileSizes, setLocalFileSizes] = useState<Record<string, string>>({})
+
   const toggleGenre = (genre: string) => {
     setGenres((prev) =>
       prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre],
@@ -89,6 +117,7 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
     setOriginalTitle(details.originalTitle)
     setYear(details.year)
     setTotalEpisodes(details.totalEpisodes)
+    setBulkCount(details.totalEpisodes)
     setStatus(details.status)
     if (details.genres.length > 0) setGenres(details.genres)
     if (details.platform) setPlatform(details.platform)
@@ -196,6 +225,68 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
     setEpisodes((prev) => prev.map((ep, i) => (i === idx ? { ...ep, ...patch } : ep)))
   }
 
+  const handleGenerateEpisodes = (replaceAll = false) => {
+    const count = Math.min(200, Math.max(1, Number(bulkCount) || 1))
+    const prefix = bulkPrefix.trim() || 'الحلقة'
+    const dur = Math.max(1, Number(bulkDuration) || 45)
+
+    if (replaceAll && episodes.length > 0) {
+      const ok = window.confirm(
+        `سيتم استبدال جميع الحلقات الحالية وإنشاء ${count} حلقة جديدة من 1 إلى ${count}. هل أنت متأكد؟`,
+      )
+      if (!ok) return
+      const fresh = Array.from({ length: count }, (_, idx) =>
+        createEmptyEpisode(idx + 1, tempId, prefix, dur),
+      )
+      setEpisodes(fresh)
+      setTotalEpisodes(count)
+      setBulkNotice(`تم إنشاء ${count} حلقة جديدة (1 إلى ${count}) جاهزة للروابط أو ملفات الجهاز.`)
+      notify('success', `تم توليد ${count} حلقة جديدة`)
+      return
+    }
+
+    setEpisodes((prev) => {
+      const byNumber = new Map<number, Episode>()
+      for (const ep of prev) {
+        // Ensure every existing episode has at least one editable server row
+        const normalizedEp =
+          ep.servers.length > 0
+            ? ep
+            : {
+                ...ep,
+                servers: [
+                  {
+                    id: `${ep.id}-s1`,
+                    name: 'السيرفر الرئيسي',
+                    url: '',
+                    type: 'mp4' as VideoSourceType,
+                    quality: 'HD',
+                  },
+                ],
+              }
+        byNumber.set(ep.number, normalizedEp)
+      }
+
+      let added = 0
+      for (let num = 1; num <= count; num++) {
+        if (!byNumber.has(num)) {
+          byNumber.set(num, createEmptyEpisode(num, tempId, prefix, dur))
+          added++
+        }
+      }
+
+      const sorted = Array.from(byNumber.values()).sort((a, b) => a.number - b.number)
+      setBulkNotice(
+        added > 0
+          ? `تم توليد ${added} حلقة جديدة (الإجمالي الآن: ${sorted.length} حلقة) مع الاحتفاظ بجميع الروابط الموجودة مسبقاً.`
+          : `جميع الحلقات من 1 إلى ${count} موجودة بالفعل.`,
+      )
+      notify('success', added > 0 ? `تم توليد ${added} حلقة جديدة` : `الحلقات 1–${count} جاهزة بالفعل`)
+      return sorted
+    })
+    setTotalEpisodes((prev) => Math.max(prev, count))
+  }
+
   const updateServerField = (
     epIdx: number,
     srvIdx: number,
@@ -206,10 +297,57 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
         if (i !== epIdx) return ep
         return {
           ...ep,
-          servers: ep.servers.map((s, si) => (si === srvIdx ? { ...s, ...patch } : s)),
+          servers: ep.servers.map((s, si) => {
+            if (si !== srvIdx) return s
+            const nextPatch = { ...patch }
+            if (patch.url !== undefined && !localVideoDb.isLocalVideoUrl(patch.url)) {
+              nextPatch.type = detectVideoSourceType(patch.url, s.type)
+            }
+            return { ...s, ...nextPatch }
+          }),
         }
       }),
     )
+  }
+
+  const handlePickLocalVideo = async (epIdx: number, srvIdx: number, file: File) => {
+    const targetSrv = episodes[epIdx]?.servers[srvIdx]
+    if (!targetSrv) return
+    setUploadingServerId(targetSrv.id)
+    try {
+      // Clean up previous local video stored for this server slot if replacing
+      if (localVideoDb.isLocalVideoUrl(targetSrv.url)) {
+        await localVideoDb.remove(targetSrv.url)
+      }
+      const { url } = await localVideoDb.save(file)
+      const videoType: VideoSourceType = file.name.toLowerCase().endsWith('.webm') ? 'webm' : 'mp4'
+      const cleanName = file.name.length > 26 ? `${file.name.slice(0, 23)}...` : file.name
+      setLocalFileSizes((prev) => ({ ...prev, [url]: formatFileSize(file.size) }))
+      setEpisodes((prev) =>
+        prev.map((ep, i) => {
+          if (i !== epIdx) return ep
+          return {
+            ...ep,
+            servers: ep.servers.map((s, si) =>
+              si === srvIdx
+                ? {
+                    ...s,
+                    name: `ملف محلي: ${cleanName}`,
+                    url,
+                    type: videoType,
+                    quality: 'محلي',
+                  }
+                : s,
+            ),
+          }
+        }),
+      )
+      notify('success', `تم إرفاق «${file.name}» للحلقة ${episodes[epIdx].number}`)
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر حفظ ملف الفيديو محلياً')
+    } finally {
+      setUploadingServerId(null)
+    }
   }
 
   const addServerToEpisode = (epIdx: number) => {
@@ -234,6 +372,10 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   }
 
   const removeServerFromEpisode = (epIdx: number, srvIdx: number) => {
+    const srv = episodes[epIdx]?.servers[srvIdx]
+    if (srv && localVideoDb.isLocalVideoUrl(srv.url)) {
+      void localVideoDb.remove(srv.url)
+    }
     setEpisodes((prev) =>
       prev.map((ep, i) => {
         if (i !== epIdx) return ep
@@ -626,135 +768,305 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
 
           {/* Episodes & Multi-Servers */}
           <div className="space-y-3 border-t border-white/10 pt-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold text-white">
                 الحلقات والسيرفرات ({episodes.length})
               </h3>
-              <button
-                type="button"
-                onClick={() => setEpisodes((prev) => [...prev, createEmptyEpisode(prev.length + 1, tempId)])}
-                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-[#e50914]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>إضافة حلقة</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEpisodes((prev) => [
+                      ...prev,
+                      createEmptyEpisode(
+                        prev.length > 0 ? Math.max(...prev.map((e) => e.number)) + 1 : 1,
+                        tempId,
+                        bulkPrefix.trim() || 'الحلقة',
+                        Number(bulkDuration) || 45,
+                      ),
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>إضافة حلقة</span>
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-md shadow-emerald-900/40 transition hover:bg-emerald-500"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>حفظ الكل</span>
+                </button>
+              </div>
             </div>
 
-            {episodes.map((ep, epIdx) => (
-              <div
-                key={ep.id}
-                className="space-y-2.5 rounded-2xl border border-white/10 bg-[#0b0b0f]/75 p-3.5"
-              >
-                <div className="flex items-center gap-2">
+            {/* Bulk Episode Generator */}
+            <div className="rounded-2xl border border-sky-500/25 bg-sky-500/6 p-3.5">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-extrabold text-sky-300">
+                  <Layers className="h-4 w-4" />
+                  توليد حلقات تلقائياً
+                </p>
+                {episodes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateEpisodes(true)}
+                    className="text-[11px] font-bold text-rose-300 transition hover:text-rose-200 hover:underline"
+                  >
+                    استبدال الكل وتوليد من جديد
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-12 sm:items-end">
+                <label className="space-y-1 text-[11px] sm:col-span-3">
+                  <span className="font-bold text-[#d4d4e0]">عدد الحلقات</span>
                   <input
                     type="number"
                     min={1}
-                    value={ep.number}
+                    max={200}
+                    value={bulkCount}
                     onChange={(e) =>
-                      updateEpisodeField(epIdx, { number: Number.parseInt(e.target.value, 10) || 1 })
+                      setBulkCount(Math.min(200, Math.max(1, Number.parseInt(e.target.value, 10) || 1)))
                     }
-                    className="w-16 rounded-lg border border-white/12 bg-[#15151d] px-2 py-1.5 text-xs font-bold text-white"
+                    className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
                   />
+                </label>
+
+                <label className="space-y-1 text-[11px] sm:col-span-3">
+                  <span className="font-bold text-[#d4d4e0]">المدة (دقيقة)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={300}
+                    value={bulkDuration}
+                    onChange={(e) => setBulkDuration(Math.max(1, Number.parseInt(e.target.value, 10) || 45))}
+                    className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
+                  />
+                </label>
+
+                <label className="col-span-2 space-y-1 text-[11px] sm:col-span-3">
+                  <span className="font-bold text-[#d4d4e0]">بادئة العنوان</span>
                   <input
                     type="text"
-                    value={ep.titleAr}
-                    onChange={(e) => updateEpisodeField(epIdx, { titleAr: e.target.value })}
-                    placeholder="عنوان الحلقة"
-                    className="flex-1 rounded-lg border border-white/12 bg-[#15151d] px-3 py-1.5 text-xs text-white"
+                    value={bulkPrefix}
+                    onChange={(e) => setBulkPrefix(e.target.value)}
+                    placeholder="الحلقة"
+                    className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setEpisodes((prev) => prev.filter((_, i) => i !== epIdx))}
-                    className="rounded-lg bg-rose-500/15 p-1.5 text-rose-400 hover:bg-rose-500/30"
-                    aria-label="حذف الحلقة"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                </label>
 
-                {/* Servers */}
-                <div className="space-y-1.5">
-                  {ep.servers.map((srv, srvIdx) => (
-                    <div key={srv.id} className="grid grid-cols-1 gap-1.5 sm:grid-cols-12">
-                      <input
-                        type="text"
-                        value={srv.name}
-                        onChange={(e) =>
-                          updateServerField(epIdx, srvIdx, { name: e.target.value })
-                        }
-                        placeholder="اسم السيرفر"
-                        className="rounded-lg border border-white/10 bg-[#15151d] px-2.5 py-1.5 text-[11px] text-white sm:col-span-3"
-                      />
-                      <select
-                        value={srv.type}
-                        onChange={(e) =>
-                          updateServerField(epIdx, srvIdx, {
-                            type: e.target.value as VideoSourceType,
-                          })
-                        }
-                        className="rounded-lg border border-white/10 bg-[#15151d] px-2 py-1.5 text-[11px] text-white sm:col-span-2"
-                      >
-                        <option value="hls">HLS (.m3u8)</option>
-                        <option value="mp4">MP4</option>
-                        <option value="webm">WebM</option>
-                        <option value="youtube">YouTube</option>
-                        <option value="iframe">Iframe</option>
-                      </select>
-                      <input
-                        type="text"
-                        value={srv.url}
-                        onChange={(e) =>
-                          updateServerField(epIdx, srvIdx, { url: e.target.value })
-                        }
-                        placeholder="رابط الفيديو أو البث..."
-                        className="rounded-lg border border-white/10 bg-[#15151d] px-2.5 py-1.5 text-[11px] text-white sm:col-span-6"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeServerFromEpisode(epIdx, srvIdx)}
-                        className="flex items-center justify-center rounded-lg bg-white/5 px-2 py-1.5 text-rose-400 hover:bg-rose-500/20 sm:col-span-1"
-                        aria-label="حذف السيرفر"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => addServerToEpisode(epIdx)}
-                    className="text-[11px] font-bold text-[#f5b301] hover:underline"
-                  >
-                    + إضافة سيرفر بديل للحلقة
-                  </button>
-                </div>
-
-                {/* Subtitle URL */}
-                <input
-                  type="text"
-                  value={ep.subtitles?.[0]?.url ?? ''}
-                  onChange={(e) => updateSubtitleUrl(epIdx, e.target.value)}
-                  placeholder="رابط ملف الترجمة العربية (.vtt أو .srt) — اختياري"
-                  className="w-full rounded-lg border border-white/10 bg-[#15151d] px-2.5 py-1.5 text-[11px] text-white placeholder:text-[#6b6b80]"
-                />
+                <button
+                  type="button"
+                  onClick={() => handleGenerateEpisodes(false)}
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-extrabold text-[#0b0b0f] transition hover:bg-sky-400 sm:col-span-3"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>توليد (1–{bulkCount})</span>
+                </button>
               </div>
-            ))}
+
+              <p className="mt-2 text-[10px] leading-relaxed text-[#a3a3b5]">
+                يُنشئ الحلقات الناقصة من 1 إلى {bulkCount} دون حذف روابطك السابقة. يمكنك لصق رابط الفيديو أو اختيار ملف مباشر من جهازك لكل حلقة (تُحفظ الملفات المحلية في ذاكرة هذا الجهاز فقط).
+              </p>
+
+              {bulkNotice && (
+                <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-200">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>{bulkNotice}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Compact Editable Episode List */}
+            <div className="space-y-2.5">
+              {episodes.map((ep, epIdx) => (
+                <div
+                  key={ep.id}
+                  className="space-y-2 rounded-2xl border border-white/10 bg-[#0b0b0f]/75 p-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      value={ep.number}
+                      onChange={(e) =>
+                        updateEpisodeField(epIdx, {
+                          number: Number.parseInt(e.target.value, 10) || 1,
+                        })
+                      }
+                      aria-label="رقم الحلقة"
+                      className="w-14 shrink-0 rounded-lg border border-white/12 bg-[#15151d] px-2 py-1.5 text-center text-xs font-black text-[#f5b301]"
+                    />
+                    <input
+                      type="text"
+                      value={ep.titleAr}
+                      onChange={(e) => updateEpisodeField(epIdx, { titleAr: e.target.value })}
+                      placeholder="عنوان الحلقة"
+                      className="flex-1 rounded-lg border border-white/12 bg-[#15151d] px-3 py-1.5 text-xs font-bold text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEpisodes((prev) => prev.filter((_, i) => i !== epIdx))}
+                      className="rounded-lg bg-rose-500/15 p-1.5 text-rose-400 hover:bg-rose-500/30"
+                      aria-label="حذف الحلقة"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Servers: quick URL paste + local video file picker */}
+                  <div className="space-y-1.5">
+                    {ep.servers.map((srv, srvIdx) => {
+                      const isLocal = localVideoDb.isLocalVideoUrl(srv.url)
+                      const isUploading = uploadingServerId === srv.id
+                      const fileInputId = `video-file-${srv.id}`
+                      return (
+                        <div key={srv.id} className="space-y-1">
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-12">
+                            <input
+                              type="text"
+                              value={srv.name}
+                              onChange={(e) =>
+                                updateServerField(epIdx, srvIdx, { name: e.target.value })
+                              }
+                              placeholder="اسم السيرفر"
+                              className="rounded-lg border border-white/10 bg-[#15151d] px-2.5 py-1.5 text-[11px] text-white sm:col-span-3"
+                            />
+                            <select
+                              value={srv.type}
+                              onChange={(e) =>
+                                updateServerField(epIdx, srvIdx, {
+                                  type: e.target.value as VideoSourceType,
+                                })
+                              }
+                              className="rounded-lg border border-white/10 bg-[#15151d] px-2 py-1.5 text-[11px] text-white sm:col-span-2"
+                            >
+                              <option value="mp4">MP4</option>
+                              <option value="hls">HLS (.m3u8)</option>
+                              <option value="webm">WebM</option>
+                              <option value="youtube">YouTube</option>
+                              <option value="iframe">Iframe</option>
+                            </select>
+
+                            {isLocal ? (
+                              <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 sm:col-span-4">
+                                <span className="flex items-center gap-1.5 truncate">
+                                  <HardDrive className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                  <span className="truncate">
+                                    فيديو محلي {localFileSizes[srv.url] ? `(${localFileSizes[srv.url]})` : 'محفوظ'}
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void localVideoDb.remove(srv.url)
+                                    updateServerField(epIdx, srvIdx, {
+                                      url: '',
+                                      name: 'السيرفر الرئيسي',
+                                    })
+                                  }}
+                                  className="shrink-0 text-[10px] text-rose-300 hover:underline"
+                                >
+                                  إزالة
+                                </button>
+                              </div>
+                            ) : (
+                              <input
+                                type="text"
+                                dir="ltr"
+                                value={srv.url}
+                                onChange={(e) =>
+                                  updateServerField(epIdx, srvIdx, { url: e.target.value })
+                                }
+                                placeholder="الصق رابط MP4 / m3u8 / YouTube..."
+                                className="rounded-lg border border-white/10 bg-[#15151d] px-2.5 py-1.5 text-left text-[11px] text-white placeholder:text-right placeholder:text-[#6b6b80] sm:col-span-4"
+                              />
+                            )}
+
+                            <div className="flex items-center gap-1 sm:col-span-3">
+                              <label
+                                htmlFor={fileInputId}
+                                className={`flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-white/12 bg-white/6 px-2 py-1.5 text-[10px] font-bold text-white transition hover:border-[#f5b301] hover:bg-white/12 ${
+                                  isUploading ? 'pointer-events-none opacity-60' : ''
+                                }`}
+                                title="اختيار ملف فيديو من الجهاز"
+                              >
+                                {isUploading ? (
+                                  <Loader2 className="h-3 w-3 animate-spin text-[#f5b301]" />
+                                ) : (
+                                  <FolderOpen className="h-3 w-3 text-[#f5b301]" />
+                                )}
+                                <span>{isUploading ? 'حفظ...' : 'ملف من الجهاز'}</span>
+                                <input
+                                  id={fileInputId}
+                                  type="file"
+                                  accept="video/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0]
+                                    if (f) void handlePickLocalVideo(epIdx, srvIdx, f)
+                                    e.target.value = ''
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => removeServerFromEpisode(epIdx, srvIdx)}
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/5 text-rose-400 hover:bg-rose-500/20"
+                                aria-label="حذف السيرفر"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => addServerToEpisode(epIdx)}
+                      className="text-[11px] font-bold text-[#f5b301] hover:underline"
+                    >
+                      + إضافة سيرفر بديل للحلقة
+                    </button>
+                  </div>
+
+                  {/* Subtitle URL */}
+                  <input
+                    type="text"
+                    value={ep.subtitles?.[0]?.url ?? ''}
+                    onChange={(e) => updateSubtitleUrl(epIdx, e.target.value)}
+                    placeholder="رابط ملف الترجمة العربية (.vtt أو .srt) — اختياري"
+                    className="w-full rounded-lg border border-white/10 bg-[#15151d] px-2.5 py-1.5 text-[11px] text-white placeholder:text-[#6b6b80]"
+                  />
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Submit footer */}
-          <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-full bg-white/8 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/15"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="rounded-full bg-[#e50914] px-6 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-[#e50914]/35 hover:bg-[#ff1f2b]"
-            >
-              {isEditing ? 'حفظ التعديلات' : 'إضافة المسلسل'}
-            </button>
+          <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center justify-between gap-2 border-t border-white/12 bg-[#12121a]/95 px-5 py-3.5 backdrop-blur-md">
+            <span className="text-[11px] font-bold text-[#a3a3b5]">
+              إجمالي الحلقات: <strong className="text-white tabular-nums">{episodes.length}</strong>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-full bg-white/8 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/15"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#e50914] px-6 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-[#e50914]/35 hover:bg-[#ff1f2b]"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{isEditing ? 'حفظ الكل' : 'إضافة وحفظ الكل'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

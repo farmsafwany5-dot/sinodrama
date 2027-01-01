@@ -195,3 +195,104 @@ export const cacheDb = {
     }
   },
 }
+
+// Separate IndexedDB database for user-selected local video files (never wiped by TMDB cache clear)
+const MEDIA_DB_NAME = 'sinodrama_media_db'
+const MEDIA_STORE_NAME = 'local_videos'
+const MEDIA_DB_VERSION = 1
+export const LOCAL_VIDEO_PREFIX = 'idb://local-video/'
+
+interface StoredLocalVideo {
+  id: string
+  blob: Blob
+  name: string
+  type: string
+  size: number
+  savedAt: number
+}
+
+function openMediaDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('المتصفح لا يدعم حفظ ملفات الفيديو محلياً (IndexedDB).'))
+      return
+    }
+    const req = indexedDB.open(MEDIA_DB_NAME, MEDIA_DB_VERSION)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(MEDIA_STORE_NAME)) {
+        db.createObjectStore(MEDIA_STORE_NAME, { keyPath: 'id' })
+      }
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error ?? new Error('تعذر فتح قاعدة تخزين الفيديو المحلية.'))
+  })
+}
+
+export const localVideoDb = {
+  isLocalVideoUrl(url: string): boolean {
+    return url.startsWith(LOCAL_VIDEO_PREFIX)
+  },
+
+  async save(file: File): Promise<{ url: string; id: string }> {
+    const id = `vid-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const record: StoredLocalVideo = {
+      id,
+      blob: file,
+      name: file.name,
+      type: file.type || 'video/mp4',
+      size: file.size,
+      savedAt: Date.now(),
+    }
+    const db = await openMediaDb()
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite')
+      tx.objectStore(MEDIA_STORE_NAME).put(record)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () =>
+        reject(tx.error ?? new Error('تعذر حفظ الفيديو في الجهاز (قد لا توجد مساحة كافية).'))
+    })
+    return { id, url: `${LOCAL_VIDEO_PREFIX}${id}` }
+  },
+
+  async getObjectUrl(idbUrl: string): Promise<{ objectUrl: string; name: string } | null> {
+    if (!this.isLocalVideoUrl(idbUrl)) return null
+    const id = idbUrl.slice(LOCAL_VIDEO_PREFIX.length)
+    try {
+      const db = await openMediaDb()
+      const record = await new Promise<StoredLocalVideo | undefined>((resolve) => {
+        const tx = db.transaction(MEDIA_STORE_NAME, 'readonly')
+        const req = tx.objectStore(MEDIA_STORE_NAME).get(id)
+        req.onsuccess = () => resolve(req.result as StoredLocalVideo | undefined)
+        req.onerror = () => resolve(undefined)
+      })
+      if (!record?.blob) return null
+      return { objectUrl: URL.createObjectURL(record.blob), name: record.name }
+    } catch {
+      return null
+    }
+  },
+
+  async remove(idbUrl: string): Promise<void> {
+    if (!this.isLocalVideoUrl(idbUrl)) return
+    const id = idbUrl.slice(LOCAL_VIDEO_PREFIX.length)
+    try {
+      const db = await openMediaDb()
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(MEDIA_STORE_NAME, 'readwrite')
+        tx.objectStore(MEDIA_STORE_NAME).delete(id)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+      })
+    } catch {
+      // ignore cleanup errors
+    }
+  },
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+

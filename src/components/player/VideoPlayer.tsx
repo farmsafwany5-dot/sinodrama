@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
+import { localVideoDb } from '../../services/storage'
 import { decodeSubtitleBuffer, loadSubtitleFromUrl, parseSubtitles } from '../../services/subtitleUtils'
 import type { SubtitleCue } from '../../services/subtitleUtils'
 import type { Drama, Episode, SubtitleTrack, VideoServer } from '../../types'
@@ -196,10 +197,41 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       hlsRef.current = null
     }
 
-    const isHlsUrl =
-      activeServer.type === 'hls' || activeServer.url.toLowerCase().includes('.m3u8')
+    let revokedObjectUrl: string | null = null
+    let cancelled = false
 
-    if (isHlsUrl && Hls.isSupported()) {
+    const isLocalFile = localVideoDb.isLocalVideoUrl(activeServer.url)
+    const isHlsUrl =
+      !isLocalFile &&
+      (activeServer.type === 'hls' || activeServer.url.toLowerCase().includes('.m3u8'))
+
+    if (isLocalFile) {
+      localVideoDb
+        .getObjectUrl(activeServer.url)
+        .then((res) => {
+          if (cancelled) {
+            if (res?.objectUrl) URL.revokeObjectURL(res.objectUrl)
+            return
+          }
+          if (!res) {
+            setLoading(false)
+            setErrorMsg(
+              'تعذر العثور على هذا الملف المحلي. تأكد أنك تفتحه من نفس الجهاز الذي تم اختيار الفيديو منه.',
+            )
+            return
+          }
+          revokedObjectUrl = res.objectUrl
+          video.src = res.objectUrl
+          video.playbackRate = playbackRate
+          setLoading(false)
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setLoading(false)
+            setErrorMsg('تعذر قراءة ملف الفيديو المحلي من ذاكرة الجهاز.')
+          }
+        })
+    } else if (isHlsUrl && Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
@@ -246,6 +278,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     video.playbackRate = playbackRate
 
     return () => {
+      cancelled = true
+      if (revokedObjectUrl) {
+        URL.revokeObjectURL(revokedObjectUrl)
+      }
       if (hlsRef.current) {
         hlsRef.current.destroy()
         hlsRef.current = null
