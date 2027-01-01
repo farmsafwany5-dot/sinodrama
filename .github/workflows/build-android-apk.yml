@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android Standalone APK
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
     branches: [main, master]
 
 jobs:
-  build-apk:
+  build-standalone-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -33,12 +33,70 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Build Debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Prepare Release Signing Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="${RUNNER_TEMP}/sinodrama-release.jks"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "Using permanent GitHub Actions release keystore."
+            echo "$KEYSTORE_B64" | base64 --decode > "$KS_PATH"
+            echo "SINODRAMA_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "SINODRAMA_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "SINODRAMA_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "SINODRAMA_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=permanent" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret found. Generating an ephemeral release signing key for a directly installable standalone APK."
+            GEN_PASS=$(openssl rand -hex 24)
+            echo "::add-mask::$GEN_PASS"
+            GEN_ALIAS="sinodrama"
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storetype JKS \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "$GEN_ALIAS" \
+              -storepass "$GEN_PASS" \
+              -keypass "$GEN_PASS" \
+              -dname "CN=SinoDrama, OU=Mobile, O=SinoDrama, L=Rabat, S=Rabat, C=MA"
+            echo "SINODRAMA_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "SINODRAMA_KEYSTORE_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
+            echo "SINODRAMA_KEY_ALIAS=$GEN_ALIAS" >> "$GITHUB_ENV"
+            echo "SINODRAMA_KEY_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
+          fi
 
-      - name: Upload APK artifact
+      - name: Build Signed Standalone Release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Package and Verify Standalone APK
+        run: |
+          SRC="android/app/build/outputs/apk/release/app-release.apk"
+          OUT="android/app/build/outputs/apk/release/sinodrama-standalone-v2.0.0.apk"
+          if [ ! -f "$SRC" ]; then
+            echo "ERROR: Expected signed APK not found at $SRC"
+            ls -la android/app/build/outputs/apk/release/
+            exit 1
+          fi
+          cp "$SRC" "$OUT"
+          ls -lh "$OUT"
+          echo "Signing mode: ${SIGNING_MODE}"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$OUT"
+          else
+            jarsigner -verify -certs "$OUT" | head -n 20
+          fi
+
+      - name: Upload Standalone Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sinodrama-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: sinodrama-standalone-release-apk
+          path: android/app/build/outputs/apk/release/sinodrama-standalone-v2.0.0.apk
+          retention-days: 30
