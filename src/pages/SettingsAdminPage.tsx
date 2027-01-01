@@ -48,6 +48,7 @@ export function SettingsAdminPage() {
     mergeDramas,
     clearTmdbCache,
     notify,
+    confirm,
   } = useApp()
 
   const [modalOpen, setModalOpen] = useState(false)
@@ -117,7 +118,7 @@ export function SettingsAdminPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-[1200px] space-y-6 px-4 pb-24 pt-24 sm:px-6 lg:px-10">
+    <main className="mx-auto min-h-screen max-w-[1200px] space-y-6 px-4 pb-28 pt-24 sm:px-6 lg:px-10">
       <div>
         <h1 className="text-2xl font-black text-white sm:text-3xl">الإعدادات وإدارة المحتوى</h1>
         <p className="mt-1 text-sm text-[#a3a3b5]">
@@ -377,7 +378,15 @@ export function SettingsAdminPage() {
         <div className="mt-4 flex flex-wrap gap-2 border-t border-white/8 pt-4">
           <button
             type="button"
-            onClick={clearWatchHistory}
+            onClick={async () => {
+              const ok = await confirm({
+                title: 'مسح سجل المشاهدة؟',
+                message: 'سيتم حذف جميع نقاط التوقف في قائمة «أكمل المشاهدة» وسجل المشاهدة نهائياً.',
+                confirmLabel: 'مسح السجل',
+                tone: 'danger',
+              })
+              if (ok) clearWatchHistory()
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/15 px-4 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -385,10 +394,15 @@ export function SettingsAdminPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('هل تريد استعادة البيانات التجريبية الافتراضية؟')) {
-                resetSeedData()
-              }
+            onClick={async () => {
+              const ok = await confirm({
+                title: 'استعادة البيانات الافتراضية؟',
+                message:
+                  'سيؤدي ذلك إلى إعادة المسلسلات التجريبية الافتراضية وإعدادات البداية. يُنصح بتصدير نسخة JSON أولاً.',
+                confirmLabel: 'استعادة',
+                tone: 'warning',
+              })
+              if (ok) resetSeedData()
             }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-white/8 px-4 py-2 text-xs font-bold text-[#d4d4e0] hover:bg-white/15"
           >
@@ -442,7 +456,7 @@ export function SettingsAdminPage() {
                   {d.titleEn} · {d.year} · {STATUS_LABELS[d.status]} · {d.episodes.length} حلقة متاحة
                 </p>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -456,10 +470,14 @@ export function SettingsAdminPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm(`هل أنت متأكد من حذف «${d.titleAr}»؟`)) {
-                      deleteDrama(d.id)
-                    }
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `حذف «${d.titleAr}»؟`,
+                      message: 'سيتم حذف هذا المسلسل وحلقاته وسجل مشاهدته من مكتبتك المحلية نهائياً.',
+                      confirmLabel: 'حذف المسلسل',
+                      tone: 'danger',
+                    })
+                    if (ok) deleteDrama(d.id)
                   }}
                   aria-label={`حذف ${d.titleAr}`}
                   className="rounded-xl bg-rose-500/15 p-2 text-rose-400 transition hover:bg-rose-500 hover:text-white"

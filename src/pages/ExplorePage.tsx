@@ -82,7 +82,7 @@ export function ExplorePage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-[1440px] px-4 pb-24 pt-24 sm:px-6 lg:px-10">
+    <main className="mx-auto min-h-screen max-w-[1440px] px-4 pb-28 pt-24 sm:px-6 lg:px-10">
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-2xl font-black text-white sm:text-3xl">التصنيفات والبحث</h1>

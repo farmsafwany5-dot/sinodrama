@@ -1,4 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ConfirmDialog } from '../components/common/ConfirmDialog'
+import type { ConfirmDialogState } from '../components/common/ConfirmDialog'
 import { SEED_COMMENTS, SEED_DRAMAS, SEED_USER_STATES, SEED_WATCH_PROGRESS } from '../data/seedDramas'
 import { cacheDb, DEFAULT_SETTINGS, storageService } from '../services/storage'
 import type {
@@ -67,9 +69,10 @@ interface AppContextValue {
   mergeDramas: (newDramas: Drama[]) => void
   clearTmdbCache: () => Promise<void>
 
-  // Toasts
+  // Toasts & Confirm Dialog
   notify: (type: ToastMessage['type'], title: string, description?: string) => void
   dismissToast: (id: string) => void
+  confirm: (options: ConfirmDialogState) => Promise<boolean>
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
@@ -155,6 +158,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
   const [nav, setNav] = useState<NavigationState>(() => parseHashToNav())
   const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
+  const confirmResolverRef = useRef<((value: boolean) => void) | null>(null)
+
+  const confirm = useCallback((options: ConfirmDialogState): Promise<boolean> => {
+    return new Promise((resolve) => {
+      confirmResolverRef.current = resolve
+      setConfirmDialog(options)
+    })
+  }, [])
+
+  const handleConfirmClose = useCallback((accepted: boolean) => {
+    const resolver = confirmResolverRef.current
+    confirmResolverRef.current = null
+    setConfirmDialog(null)
+    resolver?.(accepted)
+  }, [])
 
   // Persist changes to localStorage
   useEffect(() => {
@@ -518,6 +537,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       clearTmdbCache,
       notify,
       dismissToast,
+      confirm,
     }),
     [
       addComment,
@@ -528,6 +548,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       clearTmdbCache,
       clearWatchHistory,
       comments,
+      confirm,
       deleteComment,
       deleteDrama,
       dismissToast,
@@ -557,7 +578,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ],
   )
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      <ConfirmDialog
+        dialog={confirmDialog}
+        onConfirm={() => handleConfirmClose(true)}
+        onCancel={() => handleConfirmClose(false)}
+      />
+    </AppContext.Provider>
+  )
 }
 
 export function useApp(): AppContextValue {

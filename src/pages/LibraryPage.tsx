@@ -14,8 +14,15 @@ const TABS: Array<{ id: LibraryTab; label: string; icon: typeof Bookmark }> = [
 ]
 
 export function LibraryPage() {
-  const { dramas, userStates, watchProgress, removeProgressItem, clearWatchHistory, navigate } =
-    useApp()
+  const {
+    dramas,
+    userStates,
+    watchProgress,
+    removeProgressItem,
+    clearWatchHistory,
+    navigate,
+    confirm,
+  } = useApp()
   const [activeTab, setActiveTab] = useState<LibraryTab>('watching')
 
   const counts = useMemo(() => {
@@ -54,8 +61,18 @@ export function LibraryPage() {
       )
   }, [dramas, watchProgress])
 
+  const handleClearHistory = async () => {
+    const ok = await confirm({
+      title: 'مسح سجل المشاهدة؟',
+      message: 'سيتم حذف جميع نقاط التوقف الحالية من قائمة «أكمل المشاهدة» وسجل المشاهدة.',
+      confirmLabel: 'مسح السجل',
+      tone: 'danger',
+    })
+    if (ok) clearWatchHistory()
+  }
+
   return (
-    <main className="mx-auto min-h-screen max-w-[1440px] px-4 pb-24 pt-24 sm:px-6 lg:px-10">
+    <main className="mx-auto min-h-screen max-w-[1440px] px-4 pb-28 pt-24 sm:px-6 lg:px-10">
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-2xl font-black text-white sm:text-3xl">مفضلاتي وسجل المشاهدة</h1>
@@ -66,7 +83,7 @@ export function LibraryPage() {
         {activeTab === 'history' && historyItems.length > 0 && (
           <button
             type="button"
-            onClick={clearWatchHistory}
+            onClick={() => void handleClearHistory()}
             className="inline-flex w-fit items-center gap-1.5 rounded-full bg-rose-500/15 px-4 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-500/25"
           >
             <Trash2 className="h-3.5 w-3.5" />

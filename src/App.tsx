@@ -1,3 +1,4 @@
+import { PwaInstallBanner } from './components/common/PwaInstallBanner'
 import { ToastContainer } from './components/common/ToastContainer'
 import { BottomNav } from './components/layout/BottomNav'
 import { Footer } from './components/layout/Footer'
@@ -14,7 +15,7 @@ function AppShell() {
   const { nav } = useApp()
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#0b0b0f] text-[#f5f5f7]">
+    <div dir="rtl" className="min-h-screen w-full overflow-x-clip bg-[#0b0b0f] text-[#f5f5f7]">
       <Navbar />
       <ToastContainer />
 
@@ -25,6 +26,7 @@ function AppShell() {
       {nav.route === 'library' && <LibraryPage />}
       {nav.route === 'settings' && <SettingsAdminPage />}
 
+      <PwaInstallBanner />
       <Footer />
       <BottomNav />
     </div>

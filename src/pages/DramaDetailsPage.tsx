@@ -147,7 +147,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
   const watchedSet = new Set(userState.watchedEpisodeIds)
 
   return (
-    <main className="min-h-screen pb-24">
+    <main className="min-h-screen pb-28">
       {/* Backdrop Hero Header */}
       <section className="relative overflow-hidden bg-[#0b0b0f] pb-10 pt-24">
         <div className="absolute inset-0">

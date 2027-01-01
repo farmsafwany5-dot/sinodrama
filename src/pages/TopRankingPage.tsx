@@ -23,7 +23,7 @@ export function TopRankingPage() {
   const podiumOrder = [topThree[1], topThree[0], topThree[2]].filter(Boolean)
 
   return (
-    <main className="mx-auto min-h-screen max-w-[1200px] px-4 pb-24 pt-24 sm:px-6 lg:px-10">
+    <main className="mx-auto min-h-screen max-w-[1200px] px-4 pb-28 pt-24 sm:px-6 lg:px-10">
       <div className="mb-10 text-center">
         <span className="inline-flex items-center gap-2 rounded-full border border-[#f5b301]/30 bg-[#f5b301]/10 px-4 py-1 text-xs font-extrabold text-[#f5b301]">
           <Trophy className="h-3.5 w-3.5" />

@@ -73,16 +73,43 @@ export function exportDramasAsCsv(dramas: Drama[]) {
 }
 
 export function parseImportedJson(text: string): AppDataBackup {
-  const parsed = JSON.parse(text) as Partial<AppDataBackup>
-  if (!parsed || !Array.isArray(parsed.dramas)) {
-    throw new Error('صيغة ملف JSON غير صحيحة: لا يحتوي على قائمة مسلسلات.')
+  let parsed: Partial<AppDataBackup>
+  try {
+    parsed = JSON.parse(text.replace(/^\uFEFF/, '')) as Partial<AppDataBackup>
+  } catch {
+    throw new Error('تعذر قراءة ملف JSON: تأكد أن الملف غير تالف وبصيغة JSON صالحة.')
   }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.dramas)) {
+    throw new Error('صيغة ملف JSON غير صحيحة: لا يحتوي على قائمة مسلسلات (dramas).')
+  }
+  const normalizedDramas: Drama[] = parsed.dramas
+    .filter((d): d is Drama => Boolean(d && typeof d === 'object' && (d.titleAr || d.titleEn)))
+    .map((d, idx) => ({
+      ...d,
+      id: d.id || `imported-${Date.now()}-${idx}`,
+      titleAr: d.titleAr || d.titleEn,
+      titleEn: d.titleEn || d.titleAr,
+      genres: Array.isArray(d.genres) ? d.genres : ['رومانسي'],
+      cast: Array.isArray(d.cast) ? d.cast : [],
+      episodes: Array.isArray(d.episodes)
+        ? d.episodes.map((ep, eIdx) => ({
+            ...ep,
+            id: ep.id || `${d.id || idx}-ep-${eIdx + 1}`,
+            number: Number(ep.number) || eIdx + 1,
+            servers: Array.isArray(ep.servers) ? ep.servers : [],
+            subtitles: Array.isArray(ep.subtitles) ? ep.subtitles : [],
+          }))
+        : [],
+    }))
+
   return {
     version: parsed.version ?? 1,
     exportedAt: parsed.exportedAt ?? new Date().toISOString(),
-    dramas: parsed.dramas,
-    userStates: parsed.userStates ?? {},
-    watchProgress: parsed.watchProgress ?? {},
+    dramas: normalizedDramas,
+    userStates:
+      parsed.userStates && typeof parsed.userStates === 'object' ? parsed.userStates : {},
+    watchProgress:
+      parsed.watchProgress && typeof parsed.watchProgress === 'object' ? parsed.watchProgress : {},
     comments: Array.isArray(parsed.comments) ? parsed.comments : [],
     settings: parsed.settings as AppDataBackup['settings'],
   }

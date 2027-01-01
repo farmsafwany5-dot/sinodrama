@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 export function Footer() {
   const { navigate } = useApp()
   return (
-    <footer className="mt-14 border-t border-white/6 bg-[#09090d] pb-24 pt-10 md:pb-10">
+    <footer className="mt-14 border-t border-white/6 bg-[#09090d] pb-28 pt-10 md:pb-12">
       <div className="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-6 px-4 text-center sm:flex-row sm:px-6 sm:text-right lg:px-10">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#e50914]">

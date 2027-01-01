@@ -61,12 +61,16 @@ export function DramaCard({ drama, progress, onRemoveProgress, compact = false }
                 e.stopPropagation()
                 onRemoveProgress()
               }}
-              aria-label="إزالة من أكمل المشاهدة"
-              className="absolute left-2 top-2 rounded-full bg-black/70 p-1.5 text-white/75 opacity-0 backdrop-blur-md transition hover:bg-[#e50914] hover:text-white group-hover:opacity-100"
+              aria-label="مسح من القائمة"
+              className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/75 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-md transition hover:border-[#e50914] hover:bg-[#e50914]"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3 w-3" />
+              <span>مسح من القائمة</span>
             </button>
           )}
+          <span className="absolute right-2 top-2 rounded-full bg-[#e50914] px-2 py-0.5 text-[10px] font-black text-white shadow tabular-nums">
+            {progress.percentage}%
+          </span>
           <div className="absolute bottom-2 right-3 left-3 flex items-center justify-between text-[11px] font-semibold text-white/90">
             <span>الحلقة {progress.episodeNumber}</span>
             <span className="tabular-nums text-[#f5b301]">
@@ -74,7 +78,7 @@ export function DramaCard({ drama, progress, onRemoveProgress, compact = false }
             </span>
           </div>
           {/* Progress bar */}
-          <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15">
+          <div className="absolute inset-x-0 bottom-0 h-1.5 bg-white/15">
             <div
               className="h-full bg-[#e50914] transition-all duration-300"
               style={{ width: `${Math.min(100, Math.max(4, progress.percentage))}%` }}
@@ -89,8 +93,8 @@ export function DramaCard({ drama, progress, onRemoveProgress, compact = false }
           className="cursor-pointer px-3.5 py-2.5"
         >
           <h3 className="truncate text-sm font-bold text-[#f5f5f7]">{drama.titleAr}</h3>
-          <p className="mt-0.5 text-xs text-[#a3a3b5]">
-            تمت مشاهدة {progress.percentage}% · {drama.platform}
+          <p className="mt-0.5 truncate text-xs text-[#a3a3b5]">
+            تمت مشاهدة {progress.percentage}% · الحلقة {progress.episodeNumber} · {drama.platform}
           </p>
         </div>
       </article>

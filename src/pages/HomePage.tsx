@@ -6,7 +6,8 @@ import { HeroSlider } from '../components/home/HeroSlider'
 import { useApp } from '../context/AppContext'
 
 export function HomePage() {
-  const { dramas, watchProgress, removeProgressItem, navigate } = useApp()
+  const { dramas, watchProgress, removeProgressItem, clearWatchHistory, navigate, confirm } =
+    useApp()
 
   const featuredDramas = useMemo(() => {
     const flagged = dramas.filter((d) => d.featured)
@@ -57,14 +58,14 @@ export function HomePage() {
   )
 
   return (
-    <main className="pb-6">
+    <main className="pb-12">
       <HeroSlider dramas={featuredDramas} />
 
       <div className="mx-auto max-w-[1440px]">
         {/* Continue Watching Section */}
         {continueWatching.length > 0 && (
           <section className="py-6">
-            <div className="mb-3.5 flex items-center justify-between px-4 sm:px-6 lg:px-10">
+            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 lg:px-10">
               <div className="flex items-center gap-2.5">
                 <PlayCircle className="h-5 w-5 text-[#e50914]" />
                 <div>
@@ -72,13 +73,30 @@ export function HomePage() {
                   <p className="text-xs text-[#a3a3b5]">استأنف من آخر لحظة توقفت عندها</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate({ route: 'library' })}
-                className="text-xs font-bold text-[#a3a3b5] transition hover:text-white"
-              >
-                عرض السجل
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'مسح قائمة «أكمل المشاهدة»؟',
+                      message: 'سيتم مسح جميع الحلقات المحفوظة من قائمة المتابعة الحالية.',
+                      confirmLabel: 'مسح الكل',
+                      tone: 'danger',
+                    })
+                    if (ok) clearWatchHistory()
+                  }}
+                  className="text-xs font-bold text-rose-300 transition hover:text-rose-200"
+                >
+                  مسح الكل
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate({ route: 'library' })}
+                  className="text-xs font-bold text-[#a3a3b5] transition hover:text-white"
+                >
+                  عرض السجل
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 gap-3.5 px-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-3 lg:px-10 xl:grid-cols-4">
               {continueWatching.slice(0, 4).map(({ drama, progress }) => (

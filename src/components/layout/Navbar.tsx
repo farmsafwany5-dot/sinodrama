@@ -45,7 +45,7 @@ export function Navbar() {
         <button
           type="button"
           onClick={() => navigate({ route: 'home' })}
-          className="group flex shrink-0 items-center gap-2.5 text-right"
+          className={`group flex shrink-0 items-center gap-2 text-right ${searchOpen ? 'hidden sm:flex' : 'flex'}`}
         >
           <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#e50914] shadow-lg shadow-[#e50914]/35 transition group-hover:scale-105">
             <Play className="h-4 w-4 fill-white text-white mr-[-2px]" />
@@ -83,10 +83,10 @@ export function Navbar() {
         </nav>
 
         {/* Quick Search */}
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${searchOpen ? 'flex-1 sm:flex-initial' : ''}`}>
           {searchOpen ? (
-            <form onSubmit={submitSearch} className="flex items-center gap-2">
-              <div className="relative">
+            <form onSubmit={submitSearch} className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="relative flex-1 sm:flex-initial">
                 <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#a3a3b5]" />
                 <input
                   type="search"
@@ -94,7 +94,7 @@ export function Navbar() {
                   value={quickQuery}
                   onChange={(e) => setQuickQuery(e.target.value)}
                   placeholder="ابحث عن مسلسل أو ممثل..."
-                  className="h-9 w-44 rounded-full border border-white/15 bg-[#15151d] pr-9 pl-3 text-xs text-white placeholder:text-[#6b6b80] focus:border-[#e50914] focus:outline-none sm:w-64"
+                  className="h-9 w-full rounded-full border border-white/15 bg-[#15151d] pr-9 pl-3 text-xs text-white placeholder:text-[#6b6b80] focus:border-[#e50914] focus:outline-none sm:w-64"
                 />
               </div>
               <button

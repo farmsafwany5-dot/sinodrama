@@ -62,7 +62,7 @@ function createEmptyEpisode(
 }
 
 export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModalProps) {
-  const { settings, notify } = useApp()
+  const { settings, notify, confirm } = useApp()
   const isEditing = Boolean(initialDrama)
   const [tempId] = useState(() => initialDrama?.id || `drama-${Date.now()}`)
 
@@ -225,15 +225,18 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
     setEpisodes((prev) => prev.map((ep, i) => (i === idx ? { ...ep, ...patch } : ep)))
   }
 
-  const handleGenerateEpisodes = (replaceAll = false) => {
+  const handleGenerateEpisodes = async (replaceAll = false) => {
     const count = Math.min(200, Math.max(1, Number(bulkCount) || 1))
     const prefix = bulkPrefix.trim() || 'الحلقة'
     const dur = Math.max(1, Number(bulkDuration) || 45)
 
     if (replaceAll && episodes.length > 0) {
-      const ok = window.confirm(
-        `سيتم استبدال جميع الحلقات الحالية وإنشاء ${count} حلقة جديدة من 1 إلى ${count}. هل أنت متأكد؟`,
-      )
+      const ok = await confirm({
+        title: 'استبدال جميع الحلقات؟',
+        message: `سيتم استبدال جميع الحلقات الحالية وإنشاء ${count} حلقة جديدة من 1 إلى ${count}.`,
+        confirmLabel: 'استبدال الكل',
+        tone: 'warning',
+      })
       if (!ok) return
       const fresh = Array.from({ length: count }, (_, idx) =>
         createEmptyEpisode(idx + 1, tempId, prefix, dur),
