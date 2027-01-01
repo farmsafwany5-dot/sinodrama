@@ -60,6 +60,26 @@ const SUB_SIZE_PRESETS = [
   { label: 'متوسط', size: 20 },
   { label: 'كبير', size: 27 },
 ] as const
+const FIT_MODES = [
+  {
+    id: 'contain',
+    label: 'كامل مع الترجمة (16:9)',
+    shortLabel: '16:9 كامل',
+    toast: 'وضع العرض: كامل مع الترجمة (16:9) — بدون أي قص',
+  },
+  {
+    id: 'smart',
+    label: 'ملاءمة ذكية',
+    shortLabel: 'ملاءمة ذكية',
+    toast: 'وضع العرض: ملاءمة ذكية (تثبيت الأسفل لحماية الترجمة)',
+  },
+  {
+    id: 'cover',
+    label: 'ملء الشاشة',
+    shortLabel: 'ملء الشاشة',
+    toast: 'وضع العرض: ملء الشاشة (بدون حواف جانبية)',
+  },
+] as const
 const YT_QUALITY_LABELS: Record<string, string> = {
   highres: '4K+',
   hd2160: '2160p',
@@ -143,7 +163,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isImmersive, setIsImmersive] = useState(true)
   const isPlayerFullscreen = isFullscreen || isImmersive
-  const [videoFitMode, setVideoFitMode] = useState<'contain' | 'cover'>('cover')
+  const [videoFitMode, setVideoFitMode] = useState<'contain' | 'smart' | 'cover'>('smart')
   const [controlsVisible, setControlsVisible] = useState(true)
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const [hoverPercent, setHoverPercent] = useState(0)
@@ -732,7 +752,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     return () => window.clearTimeout(timer)
   }, [nextCountdown, nextEpisode, onSelectEpisode])
 
-  // Auto-hide controls after inactivity
+  // Auto-hide controls strictly after 3 seconds of inactivity during playback
   const wakeControls = useCallback(() => {
     setControlsVisible(true)
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
@@ -740,7 +760,21 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       if (playing && openMenu === 'none') {
         setControlsVisible(false)
       }
-    }, 3200)
+    }, 3000)
+  }, [openMenu, playing])
+
+  useEffect(() => {
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
+    if (playing && openMenu === 'none') {
+      hideTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false)
+      }, 3000)
+    } else {
+      setControlsVisible(true)
+    }
+    return () => {
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
+    }
   }, [openMenu, playing])
 
   const seekToTime = useCallback(
@@ -1160,6 +1194,8 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       <div
         ref={containerRef}
         onMouseMove={wakeControls}
+        onPointerMove={wakeControls}
+        onTouchStart={wakeControls}
         onMouseLeave={() => playing && openMenu === 'none' && setControlsVisible(false)}
         className={`overflow-hidden bg-black ${
           isPlayerFullscreen
@@ -1237,8 +1273,13 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 <div
                   ref={ytHostRef}
                   style={{
+                    transformOrigin: videoFitMode === 'contain' ? 'center center' : 'center 88%',
                     transform:
-                      isPlayerFullscreen && videoFitMode === 'cover' ? 'scale(1.2)' : 'scale(1)',
+                      !isPlayerFullscreen || videoFitMode === 'contain'
+                        ? 'scale(1)'
+                        : videoFitMode === 'smart'
+                          ? 'scale(1.12)'
+                          : 'scale(1.22)',
                   }}
                   className="pointer-events-none aspect-video max-h-full w-full max-w-full bg-black transition-transform duration-300 [&_iframe]:pointer-events-none [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
                 />
@@ -1270,7 +1311,12 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   setLoading(false)
                   setErrorMsg('تعذر تحميل الفيديو من هذا السيرفر. يرجى تجربة سيرفر آخر.')
                 }}
-                className={`h-full w-full bg-black ${
+                style={{
+                  objectPosition: videoFitMode === 'contain' ? 'center center' : 'center bottom',
+                  transformOrigin: videoFitMode === 'contain' ? 'center center' : 'center 88%',
+                  transform: videoFitMode === 'smart' ? 'scale(1.12)' : 'scale(1)',
+                }}
+                className={`h-full w-full bg-black transition-transform duration-300 ${
                   videoFitMode === 'cover' ? 'object-cover' : 'object-contain'
                 }`}
               />
@@ -1456,13 +1502,20 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
             {/* Top info bar (safe-area padded so controls never hide under camera notch) */}
             <div
-              style={{
-                paddingTop: 'max(env(safe-area-inset-top, 0px), 0.75rem)',
-                paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
-                paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
-              }}
+              aria-hidden={!(controlsVisible || errorMsg)}
+              style={
+                controlsVisible || errorMsg
+                  ? {
+                      paddingTop: 'max(env(safe-area-inset-top, 0px), 0.75rem)',
+                      paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
+                      paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
+                    }
+                  : { padding: 0 }
+              }
               className={`absolute inset-x-0 top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/95 via-black/75 to-transparent pb-7 transition-opacity duration-300 sm:px-4 ${
-                controlsVisible || errorMsg ? 'opacity-100' : 'pointer-events-none opacity-0'
+                controlsVisible || errorMsg
+                  ? 'visible opacity-100'
+                  : 'invisible pointer-events-none opacity-0'
               }`}
             >
               <div className="min-w-0 text-right">
@@ -1511,15 +1564,22 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               </div>
             </div>
 
-            {/* Bottom controls overlay (safe-area padded so controls stay clear of cutout and gesture bar) */}
+            {/* Bottom controls overlay (completely invisible with zero padding when hidden so bottom subtitles are never occluded) */}
             <div
-              style={{
-                paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 0.75rem)',
-                paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
-                paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
-              }}
-              className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black via-black/85 to-transparent pt-12 transition-opacity duration-300 ${
-                controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+              aria-hidden={!controlsVisible}
+              style={
+                controlsVisible
+                  ? {
+                      paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 0.75rem)',
+                      paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
+                      paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
+                    }
+                  : { padding: 0 }
+              }
+              className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black via-black/85 to-transparent transition-opacity duration-300 ${
+                controlsVisible
+                  ? 'visible pt-12 opacity-100'
+                  : 'invisible pointer-events-none pt-0 opacity-0'
               }`}
             >
               {/* Timeline bar (LTR standard) */}
@@ -1632,33 +1692,35 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
                 {/* Left group (in RTL): fit mode, subtitles, settings, PiP, fullscreen */}
                 <div className="relative flex items-center gap-1 sm:gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = videoFitMode === 'cover' ? 'contain' : 'cover'
-                      setVideoFitMode(next)
-                      notify(
-                        'info',
-                        next === 'cover' ? 'وضع العرض: ملء الشاشة (بدون حواف)' : 'وضع العرض: ملاءمة (16:9)',
-                      )
-                    }}
-                    className={`flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition ${
-                      videoFitMode === 'cover'
-                        ? 'bg-[#f5b301]/20 text-[#f5b301] ring-1 ring-[#f5b301]/40'
-                        : 'bg-white/10 text-white/85 hover:bg-white/15'
-                    }`}
-                    aria-label={
-                      videoFitMode === 'cover'
-                        ? 'التبديل إلى ملاءمة 16:9'
-                        : 'التبديل إلى ملء الشاشة لإزالة الحواف'
-                    }
-                    title={videoFitMode === 'cover' ? 'ملء الشاشة (إزالة الحواف)' : 'ملاءمة (16:9)'}
-                  >
-                    <Scan className="h-3.5 w-3.5 shrink-0" />
-                    <span className="whitespace-nowrap">
-                      {videoFitMode === 'cover' ? 'ملء الشاشة' : 'ملاءمة (16:9)'}
-                    </span>
-                  </button>
+                  {(() => {
+                    const currentFitIdx = FIT_MODES.findIndex((m) => m.id === videoFitMode)
+                    const currentFit = FIT_MODES[currentFitIdx] ?? FIT_MODES[1]
+                    const nextFit = FIT_MODES[(currentFitIdx + 1) % FIT_MODES.length]
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoFitMode(nextFit.id)
+                          notify('info', nextFit.toast)
+                        }}
+                        className={`flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition ${
+                          videoFitMode === 'contain'
+                            ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40'
+                            : videoFitMode === 'smart'
+                              ? 'bg-[#f5b301]/20 text-[#f5b301] ring-1 ring-[#f5b301]/40'
+                              : 'bg-[#e50914]/25 text-white ring-1 ring-[#e50914]/50'
+                        }`}
+                        aria-label={`وضع الأبعاد: ${currentFit.label} — اضغط للتبديل إلى ${nextFit.label}`}
+                        title={`${currentFit.label} (اضغط للتبديل إلى ${nextFit.label})`}
+                      >
+                        <Scan className="h-3.5 w-3.5 shrink-0" />
+                        <span className="whitespace-nowrap">
+                          <span className="sm:hidden">{currentFit.shortLabel}</span>
+                          <span className="hidden sm:inline">{currentFit.label}</span>
+                        </span>
+                      </button>
+                    )
+                  })()}
 
                   <button
                     type="button"
