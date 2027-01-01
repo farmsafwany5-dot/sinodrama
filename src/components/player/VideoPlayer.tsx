@@ -52,13 +52,27 @@ function formatTime(seconds: number): string {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
 }
 
+function extractYoutubeId(url: string): string | null {
+  const raw = (url || '').trim()
+  if (!raw) return null
+  const patterns = [
+    /(?:youtube\.com|youtube-nocookie\.com)\/embed\/([a-zA-Z0-9_-]{6,})/i,
+    /(?:youtube\.com|m\.youtube\.com)\/watch\?.*?[?&]?v=([a-zA-Z0-9_-]{6,})/i,
+    /youtu\.be\/([a-zA-Z0-9_-]{6,})/i,
+    /(?:youtube\.com|m\.youtube\.com)\/shorts\/([a-zA-Z0-9_-]{6,})/i,
+    /(?:youtube\.com|m\.youtube\.com)\/live\/([a-zA-Z0-9_-]{6,})/i,
+  ]
+  for (const re of patterns) {
+    const match = raw.match(re)
+    if (match?.[1]) return match[1]
+  }
+  return null
+}
+
 function toYoutubeEmbedUrl(url: string): string {
-  if (url.includes('youtube.com/embed/')) return url
-  const watchMatch = url.match(/[?&]v=([^&]+)/)
-  if (watchMatch) return `https://www.youtube.com/embed/${watchMatch[1]}?rel=0`
-  const shortMatch = url.match(/youtu\.be\/([^?&]+)/)
-  if (shortMatch) return `https://www.youtube.com/embed/${shortMatch[1]}?rel=0`
-  return url
+  const videoId = extractYoutubeId(url)
+  if (!videoId) return url
+  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3`
 }
 
 export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoPlayerProps) {
@@ -83,7 +97,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const servers: VideoServer[] = useMemo(() => episode.servers ?? [], [episode.servers])
   const [serverIndex, setServerIndex] = useState(0)
   const activeServer = servers[serverIndex] ?? servers[0]
-  const isIframeMode = activeServer?.type === 'iframe' || activeServer?.type === 'youtube'
+  const isYoutubeServer =
+    Boolean(activeServer) &&
+    (activeServer.type === 'youtube' || Boolean(extractYoutubeId(activeServer.url)))
+  const isIframeMode = activeServer?.type === 'iframe' || isYoutubeServer
 
   // Playback states
   const [playing, setPlaying] = useState(false)
@@ -621,24 +638,45 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         ref={containerRef}
         onMouseMove={wakeControls}
         onMouseLeave={() => playing && openMenu === 'none' && setControlsVisible(false)}
-        className={`relative w-full overflow-hidden rounded-2xl bg-black shadow-2xl shadow-black/70 ring-1 ring-white/10 ${
-          isFullscreen ? 'h-screen rounded-none' : 'aspect-video'
+        className={`relative w-full overflow-hidden rounded-2xl bg-[#0b0b0f] shadow-2xl shadow-black/70 ring-1 ring-white/10 ${
+          isFullscreen ? 'flex h-screen flex-col justify-center rounded-none bg-black' : ''
         }`}
       >
         {isIframeMode && activeServer ? (
-          <iframe
-            title={`${drama.titleAr} - ${episode.titleAr}`}
-            src={
-              activeServer.type === 'youtube'
-                ? toYoutubeEmbedUrl(activeServer.url)
-                : activeServer.url
-            }
-            className="h-full w-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-            allowFullScreen
-          />
+          <div className={`w-full ${isFullscreen ? 'h-full' : ''}`}>
+            <div className="flex items-center justify-between border-b border-white/8 bg-[#12121a] px-4 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-[#e50914]" />
+                <span className="truncate font-bold text-white">
+                  {drama.titleAr} · {episode.titleAr}
+                </span>
+              </div>
+              <span className="shrink-0 rounded-full bg-white/8 px-2.5 py-0.5 text-[10px] font-bold text-[#f5b301]">
+                {isYoutubeServer ? 'وضع التضمين النظيف' : 'سيرفر خارجي'}
+              </span>
+            </div>
+            <div className="relative aspect-video w-full overflow-hidden bg-black">
+              <iframe
+                title={`${drama.titleAr} - ${episode.titleAr}`}
+                src={
+                  isYoutubeServer
+                    ? toYoutubeEmbedUrl(activeServer.url)
+                    : activeServer.url
+                }
+                className="h-full w-full border-0"
+                referrerPolicy="strict-origin-when-cross-origin"
+                sandbox={
+                  isYoutubeServer
+                    ? 'allow-scripts allow-same-origin allow-presentation allow-encrypted-media'
+                    : undefined
+                }
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allowFullScreen
+              />
+            </div>
+          </div>
         ) : (
-          <>
+          <div className={`relative w-full overflow-hidden bg-black ${isFullscreen ? 'h-screen' : 'aspect-video'}`}>
             <video
               ref={videoRef}
               playsInline
@@ -1224,7 +1262,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 </div>
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
 
