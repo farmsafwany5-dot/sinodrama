@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bookmark, Compass, Home, Play, Search, Settings, Trophy, X } from 'lucide-react'
+import { Bookmark, Compass, Home, Search, Settings, Trophy, X } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import type { PageRoute } from '../../types'
 
@@ -47,10 +47,11 @@ export function Navbar() {
           onClick={() => navigate({ route: 'home' })}
           className={`group flex shrink-0 items-center gap-2 text-right ${searchOpen ? 'hidden sm:flex' : 'flex'}`}
         >
-          <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#e50914] shadow-lg shadow-[#e50914]/35 transition group-hover:scale-105">
-            <Play className="h-4 w-4 fill-white text-white mr-[-2px]" />
-            <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#0b0b0f] bg-[#f5b301]" />
-          </span>
+          <img
+            src="/icon.png"
+            alt="شعار سينو دراما"
+            className="h-9 w-9 rounded-xl border border-white/10 object-cover shadow-lg shadow-black/50 transition group-hover:scale-105"
+          />
           <div className="leading-none">
             <span className="block text-base font-black tracking-tight text-white">
               سينو <span className="text-[#e50914]">دراما</span>

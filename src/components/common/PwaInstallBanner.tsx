@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, Play, X } from 'lucide-react'
+import { Download, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 
 interface BeforeInstallPromptEvent extends Event {
@@ -60,9 +60,11 @@ export function PwaInstallBanner() {
           exit={{ opacity: 0, y: 20 }}
           className="fixed inset-x-3 bottom-20 z-40 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-white/15 bg-[#15151d]/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl md:bottom-6 md:left-6 md:right-auto"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#e50914] shadow-md shadow-[#e50914]/35">
-            <Play className="h-4 w-4 fill-white text-white mr-[-2px]" />
-          </span>
+          <img
+            src="/icon.png"
+            alt="سينو دراما"
+            className="h-10 w-10 shrink-0 rounded-xl border border-white/10 object-cover shadow-md shadow-black/50"
+          />
           <div className="min-w-0 flex-1 text-right">
             <p className="truncate text-xs font-extrabold text-white">ثبّت تطبيق سينو دراما</p>
             <p className="truncate text-[10px] text-[#a3a3b5]">

@@ -1,4 +1,3 @@
-import { Play } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 
 export function Footer() {
@@ -7,9 +6,11 @@ export function Footer() {
     <footer className="mt-14 border-t border-white/6 bg-[#09090d] pb-28 pt-10 md:pb-12">
       <div className="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-6 px-4 text-center sm:flex-row sm:px-6 sm:text-right lg:px-10">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#e50914]">
-            <Play className="h-4 w-4 fill-white text-white mr-[-2px]" />
-          </span>
+          <img
+            src="/icon.png"
+            alt="سينو دراما"
+            className="h-9 w-9 rounded-xl border border-white/10 object-cover"
+          />
           <div>
             <p className="text-sm font-extrabold text-white">سينو دراما — SinoDrama</p>
             <p className="text-xs text-[#6b6b80]">
