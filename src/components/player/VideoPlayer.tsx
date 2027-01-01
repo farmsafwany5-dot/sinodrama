@@ -16,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Scan,
   Server,
   Settings2,
   SkipForward,
@@ -36,6 +37,14 @@ import {
 } from '../../services/youtubeApi'
 import type { YTPlayerInstance } from '../../services/youtubeApi'
 import type { Drama, Episode, SubtitleTrack, VideoServer } from '../../types'
+
+declare global {
+  interface Window {
+    SinoDramaNative?: {
+      setImmersiveMode?: (enabled: boolean) => void
+    }
+  }
+}
 
 interface VideoPlayerProps {
   drama: Drama
@@ -129,6 +138,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isImmersive, setIsImmersive] = useState(true)
   const isPlayerFullscreen = isFullscreen || isImmersive
+  const [videoFitMode, setVideoFitMode] = useState<'contain' | 'cover'>('cover')
   const [controlsVisible, setControlsVisible] = useState(true)
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const [hoverPercent, setHoverPercent] = useState(0)
@@ -169,13 +179,14 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const nextEpisode = epIdx >= 0 && epIdx < drama.episodes.length - 1 ? drama.episodes[epIdx + 1] : null
   const [nextCountdown, setNextCountdown] = useState<number | null>(null)
 
-  const introEndSeconds = episode.introEndSeconds ?? drama.introEndSeconds ?? 0
+  const introStartSeconds = Math.max(0, episode.introStartSeconds ?? drama.introStartSeconds ?? 0)
+  const introEndSeconds = Math.max(0, episode.introEndSeconds ?? drama.introEndSeconds ?? 90)
   const showSkipIntro =
     !isExternalIframeMode &&
-    introEndSeconds > 5 &&
-    currentTime >= 1 &&
+    introEndSeconds > introStartSeconds &&
+    currentTime >= introStartSeconds &&
     currentTime < introEndSeconds &&
-    duration > introEndSeconds
+    (duration <= 0 || duration > introEndSeconds)
 
   // Reset server & subtitle default when episode changes
   useEffect(() => {
@@ -589,8 +600,8 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
       if (
         settingsRef.current.skipIntroAuto &&
-        introEndSeconds > 5 &&
-        nowTime > 0.5 &&
+        introEndSeconds > introStartSeconds &&
+        nowTime >= Math.max(0.5, introStartSeconds) &&
         nowTime < introEndSeconds - 1 &&
         introSkippedRef.current !== episode.id
       ) {
@@ -613,7 +624,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     }, 250)
 
     return () => window.clearInterval(timer)
-  }, [drama.id, episode.id, episode.number, introEndSeconds, isYoutubeServer, notify, playing, saveEpisodeProgress])
+  }, [drama.id, episode.id, episode.number, introEndSeconds, introStartSeconds, isYoutubeServer, notify, playing, saveEpisodeProgress])
 
   const handleTimeUpdate = () => {
     const video = videoRef.current
@@ -630,8 +641,8 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     // Optional auto-skip intro
     if (
       settings.skipIntroAuto &&
-      introEndSeconds > 5 &&
-      nowTime > 0.5 &&
+      introEndSeconds > introStartSeconds &&
+      nowTime >= Math.max(0.5, introStartSeconds) &&
       nowTime < introEndSeconds - 1 &&
       introSkippedRef.current !== episode.id
     ) {
@@ -850,6 +861,32 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = prevOverflow
+    }
+  }, [isPlayerFullscreen])
+
+  // Sync Android native Immersive Mode (hides status bar + gesture bar & extends into cutout)
+  useEffect(() => {
+    const syncNativeBars = (immersive: boolean) => {
+      try {
+        window.SinoDramaNative?.setImmersiveMode?.(immersive)
+      } catch {
+        // Not running inside Android WebView bridge
+      }
+      import('@capacitor/status-bar')
+        .then(({ StatusBar }) => {
+          if (immersive) {
+            return StatusBar.hide()
+          }
+          return StatusBar.show()
+        })
+        .catch(() => {
+          // Running in browser or plugin unavailable
+        })
+    }
+
+    syncNativeBars(isPlayerFullscreen)
+    return () => {
+      syncNativeBars(false)
     }
   }, [isPlayerFullscreen])
 
@@ -1094,7 +1131,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         onMouseLeave={() => playing && openMenu === 'none' && setControlsVisible(false)}
         className={`overflow-hidden bg-black ${
           isPlayerFullscreen
-            ? 'fixed inset-0 z-[100] flex h-dvh w-screen flex-col justify-center rounded-none'
+            ? 'fixed inset-0 z-[100] m-0 flex h-dvh w-screen flex-col justify-center rounded-none p-0'
             : 'relative w-full rounded-2xl bg-[#0b0b0f] shadow-2xl shadow-black/70 ring-1 ring-white/10'
         }`}
       >
@@ -1164,10 +1201,14 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         ) : (
           <div className={`relative w-full overflow-hidden bg-black ${isPlayerFullscreen ? 'h-full flex-1' : 'aspect-video'}`}>
             {isYoutubeServer ? (
-              <div className="flex h-full w-full items-center justify-center bg-black">
+              <div className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
                 <div
                   ref={ytHostRef}
-                  className="pointer-events-none aspect-video max-h-full w-full max-w-full bg-black [&_iframe]:pointer-events-none [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
+                  style={{
+                    transform:
+                      isPlayerFullscreen && videoFitMode === 'cover' ? 'scale(1.2)' : 'scale(1)',
+                  }}
+                  className="pointer-events-none aspect-video max-h-full w-full max-w-full bg-black transition-transform duration-300 [&_iframe]:pointer-events-none [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
                 />
               </div>
             ) : (
@@ -1197,7 +1238,9 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   setLoading(false)
                   setErrorMsg('تعذر تحميل الفيديو من هذا السيرفر. يرجى تجربة سيرفر آخر.')
                 }}
-                className="h-full w-full bg-black object-contain"
+                className={`h-full w-full bg-black ${
+                  videoFitMode === 'cover' ? 'object-cover' : 'object-contain'
+                }`}
               />
             )}
 
@@ -1275,7 +1318,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               </div>
             )}
 
-            {/* Skip Intro Button */}
+            {/* Floating Skip Intro Button (inside safe-area, above controls bar) */}
             <AnimatePresence>
               {showSkipIntro && !errorMsg && (
                 <motion.button
@@ -1284,9 +1327,13 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -16 }}
                   onClick={() => seekToTime(introEndSeconds)}
-                  className="absolute bottom-24 left-4 z-30 flex items-center gap-2 rounded-xl border border-white/25 bg-black/75 px-4 py-2 text-xs font-extrabold text-white shadow-xl backdrop-blur-md transition hover:border-[#f5b301] hover:bg-[#e50914]"
+                  style={{
+                    bottom: 'calc(max(env(safe-area-inset-bottom, 0px), 0.75rem) + 5.75rem)',
+                    left: 'max(env(safe-area-inset-left, 0px), 1rem)',
+                  }}
+                  className="absolute z-40 flex items-center gap-2 rounded-xl border border-white/35 bg-black/75 px-4 py-2.5 text-xs font-extrabold text-white shadow-2xl backdrop-blur-md transition hover:border-[#f5b301] hover:bg-[#e50914] sm:text-sm"
                 >
-                  <FastForward className="h-4 w-4 text-[#f5b301]" />
+                  <FastForward className="h-4 w-4 shrink-0 text-[#f5b301]" />
                   <span>تخطي المقدمة</span>
                 </motion.button>
               )}
@@ -1372,9 +1419,14 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               </div>
             )}
 
-            {/* Top info bar */}
+            {/* Top info bar (safe-area padded so controls never hide under camera notch) */}
             <div
-              className={`absolute inset-x-0 top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/95 via-black/75 to-transparent px-3 py-3 pb-7 transition-opacity duration-300 sm:px-4 ${
+              style={{
+                paddingTop: 'max(env(safe-area-inset-top, 0px), 0.75rem)',
+                paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
+                paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
+              }}
+              className={`absolute inset-x-0 top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/95 via-black/75 to-transparent pb-7 transition-opacity duration-300 sm:px-4 ${
                 controlsVisible || errorMsg ? 'opacity-100' : 'pointer-events-none opacity-0'
               }`}
             >
@@ -1424,9 +1476,14 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               </div>
             </div>
 
-            {/* Bottom controls overlay */}
+            {/* Bottom controls overlay (safe-area padded so controls stay clear of cutout and gesture bar) */}
             <div
-              className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black via-black/85 to-transparent px-3 pb-3 pt-12 transition-opacity duration-300 sm:px-4 ${
+              style={{
+                paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 0.75rem)',
+                paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
+                paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
+              }}
+              className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black via-black/85 to-transparent pt-12 transition-opacity duration-300 ${
                 controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
               }`}
             >
@@ -1538,8 +1595,36 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   </span>
                 </div>
 
-                {/* Left group (in RTL): subtitles, settings, PiP, fullscreen */}
+                {/* Left group (in RTL): fit mode, subtitles, settings, PiP, fullscreen */}
                 <div className="relative flex items-center gap-1 sm:gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = videoFitMode === 'cover' ? 'contain' : 'cover'
+                      setVideoFitMode(next)
+                      notify(
+                        'info',
+                        next === 'cover' ? 'وضع العرض: ملء الشاشة (بدون حواف)' : 'وضع العرض: ملاءمة (16:9)',
+                      )
+                    }}
+                    className={`flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition ${
+                      videoFitMode === 'cover'
+                        ? 'bg-[#f5b301]/20 text-[#f5b301] ring-1 ring-[#f5b301]/40'
+                        : 'bg-white/10 text-white/85 hover:bg-white/15'
+                    }`}
+                    aria-label={
+                      videoFitMode === 'cover'
+                        ? 'التبديل إلى ملاءمة 16:9'
+                        : 'التبديل إلى ملء الشاشة لإزالة الحواف'
+                    }
+                    title={videoFitMode === 'cover' ? 'ملء الشاشة (إزالة الحواف)' : 'ملاءمة (16:9)'}
+                  >
+                    <Scan className="h-3.5 w-3.5 shrink-0" />
+                    <span className="whitespace-nowrap">
+                      {videoFitMode === 'cover' ? 'ملء الشاشة' : 'ملاءمة (16:9)'}
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setOpenMenu((m) => (m === 'subtitles' ? 'none' : 'subtitles'))}

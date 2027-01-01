@@ -70,6 +70,7 @@ export interface Episode {
   thumbnail?: string
   servers: VideoServer[]
   subtitles?: SubtitleTrack[]
+  introStartSeconds?: number
   introEndSeconds?: number
 }
 
@@ -99,6 +100,7 @@ export interface Drama {
   relatedIds?: string[]
   featured?: boolean
   isShortDrama?: boolean
+  introStartSeconds?: number
   introEndSeconds: number
   episodes: Episode[]
   createdAt: string

@@ -76,7 +76,8 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   const [rating, setRating] = useState(
     initialDrama ? Math.round((initialDrama.rating > 10 ? initialDrama.rating / 10 : initialDrama.rating) * 10) / 10 : 8.8,
   )
-  const [introEndSeconds, setIntroEndSeconds] = useState(initialDrama?.introEndSeconds ?? 20)
+  const [introStartSeconds, setIntroStartSeconds] = useState(initialDrama?.introStartSeconds ?? 0)
+  const [introEndSeconds, setIntroEndSeconds] = useState(initialDrama?.introEndSeconds ?? 90)
   const [poster, setPoster] = useState(initialDrama?.poster ?? '/images/blue-moon.jpg')
   const [backdrop, setBackdrop] = useState(initialDrama?.backdrop ?? '/images/blue-moon.jpg')
   const [synopsis, setSynopsis] = useState(initialDrama?.synopsis ?? '')
@@ -454,6 +455,7 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
       cast: parsedCast,
       featured,
       isShortDrama,
+      introStartSeconds: Math.max(0, Number(introStartSeconds) || 0),
       introEndSeconds: Math.max(0, Number(introEndSeconds) || 0),
       episodes: episodes.map((ep, idx) => ({
         ...ep,
@@ -678,7 +680,17 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
               />
             </label>
             <label className="space-y-1 text-xs">
-              <span className="font-bold text-[#d4d4e0]">نهاية المقدمة (بالثواني — لتخطي المقدمة)</span>
+              <span className="font-bold text-[#d4d4e0]">بداية المقدمة (بالثواني)</span>
+              <input
+                type="number"
+                min={0}
+                value={introStartSeconds}
+                onChange={(e) => setIntroStartSeconds(Number.parseInt(e.target.value, 10) || 0)}
+                className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2.5 text-white focus:border-[#e50914] focus:outline-none"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-bold text-[#d4d4e0]">نهاية المقدمة (بالثواني — الافتراضي 90)</span>
               <input
                 type="number"
                 min={0}
