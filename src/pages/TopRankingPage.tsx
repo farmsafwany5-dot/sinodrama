@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
-import { Crown, Eye, Heart, Medal, Play, Star, Trophy } from 'lucide-react'
+import { Crown, Eye, Globe, Heart, Medal, Play, Star, Trophy } from 'lucide-react'
 import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
 import { STATUS_LABELS } from '../types'
+import { getArabRating } from '../utils/dramaMeta'
 
 function formatCount(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
@@ -10,29 +11,70 @@ function formatCount(n: number): string {
 }
 
 export function TopRankingPage() {
-  const { dramas, openDrama } = useApp()
+  const { dramas, nav, navigate, openDrama } = useApp()
+  const mode = nav.rankingMode === 'arab' ? 'arab' : 'global'
 
-  // Sort by composite score (likes + rating weight)
   const ranked = useMemo(() => {
-    return [...dramas].sort(
-      (a, b) => b.likesCount + b.rating * 40 - (a.likesCount + a.rating * 40),
-    )
-  }, [dramas])
+    return [...dramas].sort((a, b) => {
+      if (mode === 'arab') {
+        return (
+          getArabRating(b) * 50 +
+          b.likesCount -
+          (getArabRating(a) * 50 + a.likesCount)
+        )
+      }
+      return b.rating * 50 + b.viewsCount * 0.01 - (a.rating * 50 + a.viewsCount * 0.01)
+    })
+  }, [dramas, mode])
+
+  const getScore = (d: (typeof dramas)[number]) => (mode === 'arab' ? getArabRating(d) : d.rating)
 
   const topThree = ranked.slice(0, 3)
   const podiumOrder = [topThree[1], topThree[0], topThree[2]].filter(Boolean)
 
   return (
     <main className="mx-auto min-h-screen max-w-[1200px] px-4 pb-28 pt-24 sm:px-6 lg:px-10">
-      <div className="mb-10 text-center">
+      <div className="mb-6 text-center">
         <span className="inline-flex items-center gap-2 rounded-full border border-[#f5b301]/30 bg-[#f5b301]/10 px-4 py-1 text-xs font-extrabold text-[#f5b301]">
           <Trophy className="h-3.5 w-3.5" />
-          قائمة الشرف الأسبوعية
+          قائمة الشرف
         </span>
-        <h1 className="mt-3 text-3xl font-black text-white sm:text-4xl">توب التقييمات والإعجابات</h1>
+        <h1 className="mt-3 text-3xl font-black text-white sm:text-4xl">
+          {mode === 'arab' ? 'التقييم العربي' : 'التقييم العالمي'}
+        </h1>
         <p className="mt-1.5 text-sm text-[#a3a3b5]">
-          أفضل مسلسلات الدراما الصينية ترتيباً حسب الإعجابات والتقييم الجماهيري
+          {mode === 'arab'
+            ? 'أعلى أعمال الدراما الآسيوية تفضيلاً لدى الجمهور العربي حسب الإعجابات والتقييمات'
+            : 'أفضل أعمال الدراما الآسيوية ترتيباً حسب التقييم العالمي والمشاهدات'}
         </p>
+
+        {/* Ranking Mode Tabs */}
+        <div className="mx-auto mt-5 inline-flex items-center gap-1 rounded-2xl border border-white/10 bg-[#15151d] p-1">
+          <button
+            type="button"
+            onClick={() => navigate({ route: 'ranking', rankingMode: 'global' })}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+              mode === 'global'
+                ? 'bg-[#e50914] text-white shadow-lg shadow-[#e50914]/30'
+                : 'text-[#a3a3b5] hover:text-white'
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5" />
+            <span>التقييم العالمي</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate({ route: 'ranking', rankingMode: 'arab' })}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+              mode === 'arab'
+                ? 'bg-[#f5b301] text-[#0b0b0f]'
+                : 'text-[#a3a3b5] hover:text-white'
+            }`}
+          >
+            <Star className="h-3.5 w-3.5" />
+            <span>التقييم العربي</span>
+          </button>
+        </div>
       </div>
 
       {/* Podium for Top 3 */}
@@ -103,7 +145,7 @@ export function TopRankingPage() {
                 <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-[10px] font-bold sm:text-xs">
                   <span className="inline-flex items-center gap-1 text-[#f5b301]">
                     <Star className="h-3 w-3 fill-[#f5b301]" />
-                    {drama.rating}
+                    {getScore(drama)}
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#ff6b72]">
                     <Heart className="h-3 w-3 fill-[#e50914] text-[#e50914]" />
@@ -167,7 +209,7 @@ export function TopRankingPage() {
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-bold">
                   <span className="inline-flex items-center gap-1 text-[#f5b301] tabular-nums">
                     <Star className="h-3.5 w-3.5 fill-[#f5b301]" />
-                    {drama.rating}/100
+                    {getScore(drama)}/100
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#ff7b82] tabular-nums">
                     <Heart className="h-3.5 w-3.5 fill-[#e50914] text-[#e50914]" />

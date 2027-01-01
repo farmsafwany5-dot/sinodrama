@@ -14,6 +14,7 @@ import {
   Info,
   KeyRound,
   Loader2,
+  LogIn,
   LogOut,
   Mail,
   Plus,
@@ -24,6 +25,7 @@ import {
   Sliders,
   Trash2,
   Upload,
+  User as UserIcon,
   X,
   XCircle,
 } from 'lucide-react'
@@ -57,14 +59,14 @@ const INFO_CONTENT: Record<
   about: {
     title: 'من نحن — سينو دراما',
     paragraphs: [
-      '«سينو دراما» هو تطبيق عربي حديث مصمّم خصيصاً لعشّاق الدراما الصينية (C-Drama) بواجهة كاملة من اليمين إلى اليسار (RTL) وتجربة مشاهدة سريعة على الهاتف والكمبيوتر.',
-      'يتيح لك التطبيق متابعة المسلسلات الرومانسية والتاريخية والفانتازيا والدراما القصيرة، مع حفظ قائمة مشاهدتك ومفضلتك وتقييماتك ونقطة التوقف في كل حلقة مباشرة على جهازك.',
+      '«سينو دراما» هو تطبيق عربي حديث مصمّم خصيصاً لعشّاق الدراما الآسيوية والصينية (C-Drama) بواجهة كاملة من اليمين إلى اليسار (RTL) وتجربة مشاهدة سريعة على الهاتف والكمبيوتر.',
+      'يتيح لك التطبيق متابعة المسلسلات الرومانسية والتاريخية والفانتازيا والدراما القصيرة، مع حفظ قائمتك ومفضلتك وتقييماتك ونقطة التوقف في كل حلقة عبر حسابك أو جهازك.',
     ],
   },
   privacy: {
     title: 'سياسة الخصوصية',
     paragraphs: [
-      'تُحفظ تفضيلاتك الشخصية (اسم العرض، إعدادات المشغل، المفضلة، سجل التوقف، التقييمات، والتعليقات) محلياً داخل متصفحك أو جهازك عبر التخزين المحلي (localStorage) ولا نطلب منك إنشاء حساب أو تقديم بيانات شخصية.',
+      'تُحفظ تفضيلاتك الشخصية محلياً داخل متصفحك، وعند تسجيل الدخول تُزامَن قائمتك ومفضلتك وآخر مشاهداتك وتعليقاتك وإعجاباتك بشكل آمن مع حسابك عبر Firebase Firestore.',
       'يمكنك في أي وقت تصدير نسخة من بياناتك الشخصية أو مسح سجل المشاهدة بالكامل من صفحة الإعدادات.',
       'عند تشغيل روابط خارجية أو مقاطع فيديو مضمّنة (مثل YouTube أو السيرفرات الخارجية)، قد تطبق تلك المنصات سياسات الخصوصية الخاصة بها.',
     ],
@@ -74,7 +76,7 @@ const INFO_CONTENT: Record<
     paragraphs: [
       'يسعدنا تلقي اقتراحاتك حول المسلسلات الجديدة أو الإبلاغ عن أي رابط معطّل أو مشكلة في المشغل والترجمة العربية.',
       'يمكنك التواصل معنا عبر صفحة المشروع أو البريد الإلكتروني المخصّص للدعم من داخل قناتنا الرسمية.',
-      'نعمل باستمرار على تحسين تجربة المشاهدة وإضافة أحدث أعمال الدراما الصينية أولاً بأول.',
+      'نعمل باستمرار على تحسين تجربة المشاهدة وإضافة أحدث أعمال الدراما الآسيوية أولاً بأول.',
     ],
   },
 }
@@ -87,6 +89,9 @@ export function SettingsAdminPage() {
     settings,
     firestoreStatus,
     firestoreError,
+    viewerUser,
+    openViewerAuthModal,
+    signOutViewer,
     adminMode,
     adminUser,
     signOutAdmin,
@@ -240,6 +245,75 @@ export function SettingsAdminPage() {
       {/* ================================================================= */}
       {/* 1. REGULAR USER SETTINGS (visible to everyone)                    */}
       {/* ================================================================= */}
+
+      {/* Viewer Account & Cloud Sync */}
+      <section className="rounded-3xl border border-white/8 bg-[#15151d] p-4 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3.5">
+            {viewerUser?.photoURL ? (
+              <img
+                src={viewerUser.photoURL}
+                alt={viewerUser.displayName || 'المستخدم'}
+                className="h-14 w-14 shrink-0 rounded-full border-2 border-[#f5b301]/60 object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-white/15 bg-gradient-to-br from-[#e50914] to-[#7a0a12] text-lg font-black text-white">
+                {viewerUser ? (
+                  (viewerUser.displayName || viewerUser.email || 'م').slice(0, 1).toUpperCase()
+                ) : (
+                  <UserIcon className="h-6 w-6" />
+                )}
+              </div>
+            )}
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate text-base font-extrabold text-white">
+                  {viewerUser
+                    ? viewerUser.displayName || viewerUser.email?.split('@')[0] || 'حسابي'
+                    : 'حساب المشاهد'}
+                </h2>
+                {viewerUser && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                    <CheckCircle2 className="h-3 w-3" />
+                    مزامَن سحابياً
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#a3a3b5]">
+                {viewerUser
+                  ? viewerUser.email || 'يتم حفظ قائمتك ومفضلتك وتعليقاتك وإعجاباتك عبر Firestore.'
+                  : 'سجّل الدخول بالبريد الإلكتروني أو Google لحفظ قائمتك ومفضلتك وآخر مشاهداتك وتعليقاتك.'}
+              </p>
+            </div>
+          </div>
+
+          {viewerUser ? (
+            <button
+              type="button"
+              onClick={() => void signOutViewer()}
+              className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-white/8 px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-rose-500/80 sm:w-auto"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>تسجيل الخروج</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                openViewerAuthModal(
+                  'سجّل الدخول أو أنشئ حساباً لحفظ قائمتك ومفضلتك وتعليقاتك في Firestore.',
+                )
+              }
+              className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[#e50914] px-5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-[#e50914]/30 transition hover:bg-[#ff1f2b] sm:w-auto"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>تسجيل الدخول / إنشاء حساب</span>
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* Player & Display Preferences */}
       <section className="rounded-3xl border border-white/8 bg-[#15151d] p-4 sm:p-6">

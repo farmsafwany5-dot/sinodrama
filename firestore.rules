@@ -1,108 +1,66 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// Collection: dramas (ID: string slug or generated id)
-//   fields:
-//     - id: string (required, 1..120, matches dramaId)
-//     - titleAr: string (required, 1..200)
-//     - titleEn: string (required, 1..200)
-//     - originalTitle: string (optional, <= 200)
-//     - year: int (required, 1950..2100)
-//     - totalEpisodes: int (required, 0..1000)
-//     - status: string (required, 'ongoing' | 'completed' | 'upcoming')
-//     - genres: list<string> (required, size <= 20)
-//     - platform: string (required, 1..80)
-//     - rating: number (required, 0..100)
-//     - likesCount: int (required, 0..100000000)
-//     - viewsCount: int (required, 0..1000000000)
-//     - poster: string (required, https:// or /images/... , <= 2048)
-//     - backdrop: string (required, https:// or /images/... , <= 2048)
-//     - synopsis: string (required, <= 5000)
-//     - cast: list<map> (required, size <= 50)
-//     - featured: bool (optional)
-//     - isShortDrama: bool (optional)
-//     - introEndSeconds: int (required, 0..1800)
-//     - episodes: list<map> (required, size <= 250)
-//     - createdAt: string (required, 1..64, immutable on update)
-//     - updatedAt: string (optional, <= 64)
-//
-// Access Matrix:
-//   Collection: dramas
-//     - get, list: public (shared catalog read for all visitors without login)
-//     - create, update, delete: verified admin only (Firebase Auth Email/Password)
-//
-// SETUP NOTE:
-//   The app now wires Firebase Auth (Email/Password) for admin sign-in (`signInWithEmailAndPassword`)
-//   and sign-out (`signOut`), and keeps `dramas` read access public for all visitors.
-//   Before deploying these rules to `sino-drama`:
-//   1. Enable Email/Password in Firebase Console > Authentication > Sign-in method.
-//   2. Create your admin user (`farmsafwany5@gmail.com`, or replace the email below) and ensure
-//      the email is verified (`email_verified == true`), and disable public sign-up if unused.
-//   For large-scale production, consider moving `episodes` into a subcollection
-//   `/dramas/{dramaId}/episodes/{episodeId}` so every nested field is validated individually.
+// 1. dramas/{dramaId}: Public read catalog; verified admin-only create/update/delete.
+// 2. users/{uid}: Owner-only viewer profile (displayName, photoURL, updatedAt).
+//    users/{uid}/library/{dramaId}: Owner-only watchlist/favorites/rating/watched episodes.
+//    users/{uid}/progress/{dramaId}: Owner-only recent watch progress.
+// 3. comments/{commentId}: Public read comments (general & per-episode, query limit <= 100).
+//    No emails stored. Signed-in create with request.time; owner or admin delete (safe .get()).
+// 4. dramaLikes/{dramaId}/users/{uid}: STRICT owner-only private marker (no public enumeration!).
+// 5. dramaStats/{dramaId}: Public aggregate like counter updated atomically (+/-1) in a transaction
+//    strictly coupled with creating/deleting the caller's own dramaLikes/{dramaId}/users/{uid} doc.
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
     function isAdmin() {
-      return request.auth != null
+      return isSignedIn()
         && request.auth.token.email_verified == true
         && request.auth.token.email == 'farmsafwany5@gmail.com';
+    }
+
+    function isValidHttpsUrl(value) {
+      return value is string
+        && value.size() > 0
+        && value.size() <= 1024
+        && value.matches('^https://[^\\s/$.?#][^\\s]*$');
     }
 
     function isSafeAssetOrHttpsUrl(value) {
       return value is string
         && value.size() > 0
         && value.size() <= 2048
-        && (value.matches('^https://.+') || value.matches('^/images/[A-Za-z0-9._/-]+$'));
+        && (
+          value.matches('^https://[^\\s/$.?#][^\\s]*$')
+          || (value.matches('^/images/[A-Za-z0-9._/-]+$') && !value.matches('.*\\.\\..*'))
+        );
     }
 
     function hasRequiredDramaFields(data) {
       return data.keys().hasAll([
-        'id',
-        'titleAr',
-        'titleEn',
-        'year',
-        'totalEpisodes',
-        'status',
-        'genres',
-        'platform',
-        'rating',
-        'likesCount',
-        'viewsCount',
-        'poster',
-        'backdrop',
-        'synopsis',
-        'cast',
-        'introEndSeconds',
-        'episodes',
-        'createdAt'
+        'id', 'titleAr', 'titleEn', 'year', 'totalEpisodes', 'status',
+        'genres', 'platform', 'rating', 'likesCount', 'viewsCount',
+        'poster', 'backdrop', 'synopsis', 'cast', 'introEndSeconds',
+        'episodes', 'createdAt'
       ]);
     }
 
     function hasOnlyAllowedDramaFields(data) {
       return data.keys().hasOnly([
-        'id',
-        'titleAr',
-        'titleEn',
-        'originalTitle',
-        'year',
-        'totalEpisodes',
-        'status',
-        'genres',
-        'platform',
-        'rating',
-        'likesCount',
-        'viewsCount',
-        'poster',
-        'backdrop',
-        'synopsis',
-        'cast',
-        'featured',
-        'isShortDrama',
-        'introEndSeconds',
-        'episodes',
-        'createdAt',
-        'updatedAt'
+        'id', 'titleAr', 'titleEn', 'originalTitle', 'year', 'totalEpisodes',
+        'episodeDurationMinutes', 'sourceMaterial', 'season', 'releaseDay',
+        'status', 'genres', 'platform', 'rating', 'arabRating',
+        'likesCount', 'viewsCount', 'poster', 'backdrop', 'synopsis',
+        'cast', 'relatedIds', 'featured', 'isShortDrama', 'introEndSeconds',
+        'episodes', 'createdAt', 'updatedAt'
       ]);
     }
 
@@ -115,42 +73,188 @@ service cloud.firestore {
         && (!('originalTitle' in data) || (data.originalTitle is string && data.originalTitle.size() <= 200))
         && data.year is int && data.year >= 1950 && data.year <= 2100
         && data.totalEpisodes is int && data.totalEpisodes >= 0 && data.totalEpisodes <= 1000
+        && (!('episodeDurationMinutes' in data) || (data.episodeDurationMinutes is int && data.episodeDurationMinutes >= 1 && data.episodeDurationMinutes <= 600))
+        && (!('sourceMaterial' in data) || (data.sourceMaterial is string && data.sourceMaterial.size() <= 80))
+        && (!('season' in data) || (data.season is string && data.season in ['winter', 'spring', 'summer', 'fall']))
+        && (!('releaseDay' in data) || (data.releaseDay is string && data.releaseDay.size() <= 30))
         && data.status is string && data.status in ['ongoing', 'completed', 'upcoming']
         && data.genres is list && data.genres.size() <= 20
         && data.platform is string && data.platform.size() > 0 && data.platform.size() <= 80
         && data.rating is number && data.rating >= 0 && data.rating <= 100
+        && (!('arabRating' in data) || (data.arabRating is number && data.arabRating >= 0 && data.arabRating <= 100))
         && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 100000000
         && data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 1000000000
         && isSafeAssetOrHttpsUrl(data.poster)
         && isSafeAssetOrHttpsUrl(data.backdrop)
         && data.synopsis is string && data.synopsis.size() <= 5000
         && data.cast is list && data.cast.size() <= 50
+        && (!('relatedIds' in data) || (data.relatedIds is list && data.relatedIds.size() <= 20))
         && (!('featured' in data) || data.featured is bool)
         && (!('isShortDrama' in data) || data.isShortDrama is bool)
         && data.introEndSeconds is int && data.introEndSeconds >= 0 && data.introEndSeconds <= 1800
         && data.episodes is list && data.episodes.size() <= 250
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
-        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64));
     }
 
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'updatedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 80
+        && (!('photoURL' in data) || isValidHttpsUrl(data.photoURL))
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidUserLibraryState(data) {
+      return data.keys().hasAll(['status', 'liked', 'watchedEpisodeIds', 'updatedAt'])
+        && data.keys().hasOnly(['status', 'liked', 'userRating', 'watchedEpisodeIds', 'updatedAt'])
+        && data.status is string && data.status in ['none', 'watchlist', 'watching', 'completed']
+        && data.liked is bool
+        && (!('userRating' in data) || (data.userRating is int && data.userRating >= 1 && data.userRating <= 100))
+        && data.watchedEpisodeIds is list && data.watchedEpisodeIds.size() <= 500
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidUserProgress(data, dramaId) {
+      return data.keys().hasAll(['dramaId', 'episodeId', 'episodeNumber', 'currentTime', 'duration', 'percentage', 'updatedAt'])
+        && data.keys().hasOnly(['dramaId', 'episodeId', 'episodeNumber', 'currentTime', 'duration', 'percentage', 'updatedAt'])
+        && data.dramaId == dramaId
+        && data.episodeId is string && data.episodeId.size() > 0 && data.episodeId.size() <= 120
+        && data.episodeNumber is int && data.episodeNumber >= 1 && data.episodeNumber <= 2000
+        && data.currentTime is int && data.currentTime >= 0 && data.currentTime <= 86400
+        && data.duration is int && data.duration >= 0 && data.duration <= 86400
+        && data.percentage is int && data.percentage >= 0 && data.percentage <= 100
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidComment(data, commentId) {
+      return data.keys().hasAll(['id', 'dramaId', 'uid', 'author', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'dramaId', 'episodeId', 'uid', 'author', 'authorPhoto', 'text', 'rating', 'createdAt'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 120
+        && data.id == commentId
+        && data.dramaId is string && data.dramaId.size() > 0 && data.dramaId.size() <= 120
+        && (!('episodeId' in data) || (data.episodeId is string && data.episodeId.size() > 0 && data.episodeId.size() <= 120))
+        && data.uid is string && data.uid == request.auth.uid
+        && data.author is string && data.author.size() > 0 && data.author.size() <= 80
+        && (!('authorPhoto' in data) || isValidHttpsUrl(data.authorPhoto))
+        && data.text is string && data.text.size() > 0 && data.text.size() <= 1500
+        && (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 100))
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidDramaLike(data, uid) {
+      return data.keys().hasAll(['uid', 'liked', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'liked', 'createdAt'])
+        && data.uid == uid
+        && data.liked == true
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // 1. Public catalog, verified admin-only writes
     match /dramas/{dramaId} {
-      // Shared public catalog (read-only for viewers)
       allow get, list: if true;
-
-      // Writes & deletes restricted to verified admin account only
-      allow create: if isAdmin()
-        && isValidDrama(request.resource.data)
-        && request.resource.data.id == dramaId;
-
+      allow create: if isAdmin() && isValidDrama(request.resource.data) && request.resource.data.id == dramaId;
       allow update: if isAdmin()
         && isValidDrama(request.resource.data)
         && request.resource.data.id == dramaId
-        && request.resource.data.createdAt == resource.data.createdAt;
-
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
       allow delete: if isAdmin();
     }
 
-    // Deny all other collections by default
+    // 2. Private per-user data (strict owner-only access)
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid) && isValidUserProfile(request.resource.data, uid);
+      allow delete: if isOwner(uid);
+
+      match /library/{dramaId} {
+        allow get, list: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && dramaId.size() > 0 && dramaId.size() <= 120
+          && isValidUserLibraryState(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      match /progress/{dramaId} {
+        allow get, list: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && dramaId.size() > 0 && dramaId.size() <= 120
+          && isValidUserProgress(request.resource.data, dramaId);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // 3. Public comments (general & per-episode), bounded queries, safe delete
+    match /comments/{commentId} {
+      allow get: if true;
+      allow list: if request.query.limit <= 100;
+      allow create: if isSignedIn() && isValidComment(request.resource.data, commentId);
+      allow update: if false;
+      allow delete: if (isSignedIn() && resource.data.get('uid', '') == request.auth.uid) || isAdmin();
+    }
+
+    // 4. Private per-user like markers (no public UID enumeration, mutual atomic coupling with dramaStats!)
+    match /dramaLikes/{dramaId}/users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && dramaId.size() > 0 && dramaId.size() <= 120
+        && isValidDramaLike(request.resource.data, uid)
+        && (
+          (!exists(/databases/$(database)/documents/dramaStats/$(dramaId))
+            && existsAfter(/databases/$(database)/documents/dramaStats/$(dramaId))
+            && getAfter(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount is int
+            && getAfter(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount == 1)
+          || (exists(/databases/$(database)/documents/dramaStats/$(dramaId))
+            && getAfter(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount is int
+            && getAfter(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount
+              == get(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount + 1)
+        );
+      allow update: if false;
+      allow delete: if isOwner(uid)
+        && (
+          !exists(/databases/$(database)/documents/dramaStats/$(dramaId))
+          || (get(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount > 0
+            && getAfter(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount is int
+            && getAfter(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount
+              == get(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount - 1)
+          || (get(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount == 0
+            && getAfter(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount is int
+            && getAfter(/databases/$(database)/documents/dramaStats/$(dramaId)).data.likesCount == 0)
+        );
+    }
+
+    // 5. Public aggregate like counter updated atomically in a transaction with dramaLikes
+    match /dramaStats/{dramaId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && dramaId.size() > 0 && dramaId.size() <= 120
+        && request.resource.data.keys().hasAll(['dramaId', 'likesCount'])
+        && request.resource.data.keys().hasOnly(['dramaId', 'likesCount'])
+        && request.resource.data.dramaId == dramaId
+        && request.resource.data.likesCount is int
+        && request.resource.data.likesCount == 1
+        && !exists(/databases/$(database)/documents/dramaLikes/$(dramaId)/users/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/dramaLikes/$(dramaId)/users/$(request.auth.uid));
+      allow update: if isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount'])
+        && request.resource.data.likesCount is int
+        && request.resource.data.likesCount >= 0
+        && (
+          (request.resource.data.likesCount == resource.data.likesCount + 1
+            && !exists(/databases/$(database)/documents/dramaLikes/$(dramaId)/users/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/dramaLikes/$(dramaId)/users/$(request.auth.uid)))
+          || (request.resource.data.likesCount == resource.data.likesCount - 1
+            && exists(/databases/$(database)/documents/dramaLikes/$(dramaId)/users/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/dramaLikes/$(dramaId)/users/$(request.auth.uid)))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Deny everything else by default
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,29 +1,35 @@
-import { useMemo, useState } from 'react'
-import { Bookmark, CheckCircle2, Clock, Heart, PlayCircle, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Bookmark, CheckCircle2, Clock, Heart, LogIn, PlayCircle, Trash2 } from 'lucide-react'
 import { DramaCard } from '../components/common/DramaCard'
 import { useApp } from '../context/AppContext'
-
-type LibraryTab = 'watchlist' | 'watching' | 'completed' | 'liked' | 'history'
+import type { LibraryTab } from '../types'
 
 const TABS: Array<{ id: LibraryTab; label: string; icon: typeof Bookmark }> = [
-  { id: 'watchlist', label: 'قائمة المشاهدة', icon: Bookmark },
+  { id: 'watchlist', label: 'قائمتي', icon: Bookmark },
   { id: 'watching', label: 'أتابع حالياً', icon: PlayCircle },
   { id: 'completed', label: 'مكتمل', icon: CheckCircle2 },
-  { id: 'liked', label: 'الإعجابات', icon: Heart },
-  { id: 'history', label: 'سجل المشاهدة', icon: Clock },
+  { id: 'liked', label: 'دراماتي المفضلة', icon: Heart },
+  { id: 'history', label: 'آخر المشاهدات', icon: Clock },
 ]
 
 export function LibraryPage() {
   const {
     dramas,
+    nav,
     userStates,
     watchProgress,
+    viewerUser,
+    openViewerAuthModal,
     removeProgressItem,
     clearWatchHistory,
     navigate,
     confirm,
   } = useApp()
-  const [activeTab, setActiveTab] = useState<LibraryTab>('watching')
+  const [activeTab, setActiveTab] = useState<LibraryTab>(nav.libraryTab ?? 'watchlist')
+
+  useEffect(() => {
+    if (nav.libraryTab) setActiveTab(nav.libraryTab)
+  }, [nav.libraryTab])
 
   const counts = useMemo(() => {
     const c = { watchlist: 0, watching: 0, completed: 0, liked: 0, history: 0 }
@@ -64,7 +70,7 @@ export function LibraryPage() {
   const handleClearHistory = async () => {
     const ok = await confirm({
       title: 'مسح سجل المشاهدة؟',
-      message: 'سيتم حذف جميع نقاط التوقف الحالية من قائمة «أكمل المشاهدة» وسجل المشاهدة.',
+      message: 'سيتم حذف جميع نقاط التوقف الحالية من قائمة «آخر المشاهدات».',
       confirmLabel: 'مسح السجل',
       tone: 'danger',
     })
@@ -75,11 +81,23 @@ export function LibraryPage() {
     <main className="mx-auto min-h-screen max-w-[1440px] px-4 pb-28 pt-24 sm:px-6 lg:px-10">
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-black text-white sm:text-3xl">مفضلاتي وسجل المشاهدة</h1>
+          <h1 className="text-2xl font-black text-white sm:text-3xl">قائمتي ودراماتي المفضلة</h1>
           <p className="mt-1 text-sm text-[#a3a3b5]">
-            كل قوائمك وحلقاتك وتقدم المشاهدة محفوظ محلياً على جهازك تلقائياً
+            {viewerUser
+              ? 'مزامَن تلقائياً مع حسابك في Firestore عبر جميع أجهزتك'
+              : 'سجّل الدخول لمزامنة قائمتك وآخر المشاهدات عبر جميع أجهزتك'}
           </p>
         </div>
+        {!viewerUser && (
+          <button
+            type="button"
+            onClick={() => openViewerAuthModal('سجّل الدخول لمزامنة قائمتك ومفضلتك عبر Firestore.')}
+            className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#e50914] px-4 py-2 text-xs font-extrabold text-white shadow-lg shadow-[#e50914]/30 transition hover:bg-[#ff1f2b]"
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            <span>تسجيل الدخول للمزامنة</span>
+          </button>
+        )}
         {activeTab === 'history' && historyItems.length > 0 && (
           <button
             type="button"

@@ -13,13 +13,14 @@ export function ExplorePage() {
   const [selectedStatus, setSelectedStatus] = useState<'all' | DramaStatus>('all')
   const [selectedYear, setSelectedYear] = useState<string>('all')
   const [selectedPlatform, setSelectedPlatform] = useState<string>('all')
-  const [sortBy, setSortBy] = useState<SortOption>('latest')
+  const [sortBy, setSortBy] = useState<SortOption>(nav.exploreSort ?? 'latest')
   const [filtersOpen, setFiltersOpen] = useState(true)
 
   useEffect(() => {
     if (nav.exploreQuery !== undefined) setQuery(nav.exploreQuery)
     if (nav.exploreGenre !== undefined) setSelectedGenre(nav.exploreGenre)
-  }, [nav.exploreGenre, nav.exploreQuery])
+    if (nav.exploreSort !== undefined) setSortBy(nav.exploreSort)
+  }, [nav.exploreGenre, nav.exploreQuery, nav.exploreSort])
 
   const years = useMemo(
     () => Array.from(new Set(dramas.map((d) => d.year))).sort((a, b) => b - a),

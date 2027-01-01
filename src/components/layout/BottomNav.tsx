@@ -4,9 +4,9 @@ import type { PageRoute } from '../../types'
 
 const MOBILE_TABS: Array<{ route: PageRoute; label: string; icon: typeof Home }> = [
   { route: 'home', label: 'الرئيسية', icon: Home },
-  { route: 'explore', label: 'التصنيفات', icon: Compass },
-  { route: 'ranking', label: 'التوب', icon: Trophy },
-  { route: 'library', label: 'مفضلاتي', icon: Bookmark },
+  { route: 'explore', label: 'الأقسام', icon: Compass },
+  { route: 'ranking', label: 'التقييم', icon: Trophy },
+  { route: 'library', label: 'قائمتي', icon: Bookmark },
   { route: 'settings', label: 'الإعدادات', icon: Settings },
 ]
 

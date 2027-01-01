@@ -3,11 +3,16 @@ import { ToastContainer } from './components/common/ToastContainer'
 import { BottomNav } from './components/layout/BottomNav'
 import { Footer } from './components/layout/Footer'
 import { Navbar } from './components/layout/Navbar'
+import { SideDrawer } from './components/layout/SideDrawer'
 import { AppProvider, useApp } from './context/AppContext'
+import { DownloadsPage } from './pages/DownloadsPage'
 import { DramaDetailsPage } from './pages/DramaDetailsPage'
 import { ExplorePage } from './pages/ExplorePage'
 import { HomePage } from './pages/HomePage'
 import { LibraryPage } from './pages/LibraryPage'
+import { RecommendationsPage } from './pages/RecommendationsPage'
+import { SchedulePage } from './pages/SchedulePage'
+import { SeasonsPage } from './pages/SeasonsPage'
 import { SettingsAdminPage } from './pages/SettingsAdminPage'
 import { TopRankingPage } from './pages/TopRankingPage'
 
@@ -17,6 +22,7 @@ function AppShell() {
   return (
     <div dir="rtl" className="min-h-screen w-full overflow-x-clip bg-[#0b0b0f] text-[#f5f5f7]">
       <Navbar />
+      <SideDrawer />
       <ToastContainer />
 
       {nav.route === 'home' && <HomePage />}
@@ -24,6 +30,10 @@ function AppShell() {
       {nav.route === 'details' && nav.dramaId && <DramaDetailsPage dramaId={nav.dramaId} />}
       {nav.route === 'ranking' && <TopRankingPage />}
       {nav.route === 'library' && <LibraryPage />}
+      {nav.route === 'seasons' && <SeasonsPage />}
+      {nav.route === 'downloads' && <DownloadsPage />}
+      {nav.route === 'recommendations' && <RecommendationsPage />}
+      {nav.route === 'schedule' && <SchedulePage />}
       {nav.route === 'settings' && <SettingsAdminPage />}
 
       <PwaInstallBanner />

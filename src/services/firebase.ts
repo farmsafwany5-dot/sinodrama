@@ -1,12 +1,16 @@
-import { initializeApp } from 'firebase/app'
-import { getAuth } from 'firebase/auth'
+import { getApps, initializeApp } from 'firebase/app'
+import { getAuth, GoogleAuthProvider } from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
 
 /**
  * Firebase configuration for the SinoDrama project (`sino-drama`).
- * Firestore is used for syncing the shared dramas & episodes catalog across devices,
- * Firebase Auth (Email/Password) secures admin write/delete operations,
- * while per-user player settings, favorites, watch progress, and ratings remain in localStorage.
+ *
+ * Dual-app isolation:
+ * - Default `app` (`auth`, `db`): Regular viewer accounts (Email/Password + Google Sign-In)
+ *   used for syncing per-user favorites, watch history, comments, and likes.
+ * - Secondary `adminApp` (`adminAuth`, `adminDb`): Strictly isolated Admin Mode session
+ *   unlocked via 5 consecutive taps on the logo so regular viewer accounts can never mix
+ *   with or unlock admin permissions.
  */
 export const firebaseConfig = {
   apiKey: 'AIzaSyCt5Zfi5StkAPVdEfejR1MhU5RNNcN0rz8',
@@ -17,9 +21,16 @@ export const firebaseConfig = {
   appId: '1:666632918872:web:0c322f3c92c328f8c9372d',
 } as const
 
-export const app = initializeApp(firebaseConfig)
+export const app = getApps().find((a) => a.name === '[DEFAULT]') ?? initializeApp(firebaseConfig)
 export const auth = getAuth(app)
 export const db = getFirestore(app)
+export const googleProvider = new GoogleAuthProvider()
+
+const ADMIN_APP_NAME = 'sinodrama-admin'
+export const adminApp =
+  getApps().find((a) => a.name === ADMIN_APP_NAME) ?? initializeApp(firebaseConfig, ADMIN_APP_NAME)
+export const adminAuth = getAuth(adminApp)
+export const adminDb = getFirestore(adminApp)
 
 export function formatFirebaseAuthError(error: unknown): string {
   const code =
@@ -29,20 +40,30 @@ export function formatFirebaseAuthError(error: unknown): string {
   switch (code) {
     case 'auth/invalid-email':
       return 'صيغة البريد الإلكتروني غير صحيحة.'
+    case 'auth/email-already-in-use':
+      return 'هذا البريد الإلكتروني مسجّل بالفعل. جرّب تسجيل الدخول.'
+    case 'auth/weak-password':
+      return 'كلمة المرور ضعيفة. يرجى استخدام 6 أحرف على الأقل.'
     case 'auth/invalid-credential':
     case 'auth/user-not-found':
     case 'auth/wrong-password':
       return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
     case 'auth/user-disabled':
-      return 'تم تعطيل حساب الأدمن هذا في Firebase Console.'
+      return 'تم تعطيل هذا الحساب في Firebase Console.'
     case 'auth/too-many-requests':
-      return 'محاولات دخول كثيرة جداً. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.'
+      return 'محاولات كثيرة جداً. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.'
     case 'auth/network-request-failed':
       return 'تعذر الاتصال بالشبكة. تحقق من اتصال الإنترنت وحاول مجدداً.'
+    case 'auth/popup-closed-by-user':
+      return 'تم إغلاق نافذة تسجيل الدخول عبر Google قبل الإكمال.'
+    case 'auth/popup-blocked':
+      return 'تم حظر نافذة Google المنبثقة. اسمح بالنوافذ المنبثقة لهذا الموقع وحاول مجدداً.'
+    case 'auth/unauthorized-domain':
+      return 'هذا النطاق غير مضاف في Authorized domains داخل Firebase Authentication.'
     case 'auth/operation-not-allowed':
-      return 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل بعد في Firebase Authentication لمشروع sino-drama.'
+      return 'طريقة تسجيل الدخول هذه غير مفعّلة بعد في Firebase Authentication لمشروع sino-drama.'
     default:
-      return error instanceof Error ? error.message : 'تعذر تسجيل الدخول. حاول مرة أخرى.'
+      return error instanceof Error ? error.message : 'تعذر إتمام المصادقة. حاول مرة أخرى.'
   }
 }
 

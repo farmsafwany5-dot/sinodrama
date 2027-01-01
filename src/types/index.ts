@@ -6,6 +6,12 @@ export type VideoSourceType = 'mp4' | 'webm' | 'hls' | 'iframe' | 'youtube'
 
 export type SortOption = 'latest' | 'rating' | 'likes' | 'views'
 
+export type RankingMode = 'global' | 'arab'
+
+export type LibraryTab = 'watchlist' | 'watching' | 'completed' | 'liked' | 'history'
+
+export type DramaSeason = 'winter' | 'spring' | 'summer' | 'fall'
+
 export type PageRoute =
   | 'home'
   | 'explore'
@@ -13,6 +19,10 @@ export type PageRoute =
   | 'ranking'
   | 'library'
   | 'settings'
+  | 'seasons'
+  | 'downloads'
+  | 'recommendations'
+  | 'schedule'
 
 export interface CastMember {
   nameAr: string
@@ -56,16 +66,22 @@ export interface Drama {
   originalTitle?: string
   year: number
   totalEpisodes: number
+  episodeDurationMinutes?: number
+  sourceMaterial?: string
+  season?: DramaSeason
+  releaseDay?: string
   status: DramaStatus
   genres: string[]
   platform: string
-  rating: number // 0 - 100
+  rating: number // Global rating 0 - 100
+  arabRating?: number // Arab audience rating 0 - 100
   likesCount: number
   viewsCount: number
   poster: string
   backdrop: string
   synopsis: string
   cast: CastMember[]
+  relatedIds?: string[]
   featured?: boolean
   isShortDrama?: boolean
   introEndSeconds: number
@@ -86,7 +102,10 @@ export interface WatchProgress {
 export interface UserComment {
   id: string
   dramaId: string
+  episodeId?: string
+  uid?: string
   author: string
+  authorPhoto?: string
   text: string
   rating?: number
   createdAt: string
@@ -177,3 +196,20 @@ export const LIBRARY_STATUS_LABELS: Record<LibraryStatus, string> = {
   watching: 'أتابع حالياً',
   completed: 'مكتمل',
 }
+
+export const SEASON_LABELS: Record<DramaSeason, string> = {
+  winter: 'شتاء',
+  spring: 'ربيع',
+  summer: 'صيف',
+  fall: 'خريف',
+}
+
+export const WEEK_DAYS = [
+  'السبت',
+  'الأحد',
+  'الإثنين',
+  'الثلاثاء',
+  'الأربعاء',
+  'الخميس',
+  'الجمعة',
+] as const

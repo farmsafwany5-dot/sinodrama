@@ -8,18 +8,29 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import type { Unsubscribe } from 'firebase/firestore'
-import type { Drama } from '../types'
-import { auth, db, logFirestoreError, OperationType } from './firebase'
+import type { Drama, DramaSeason } from '../types'
+import { adminAuth, adminDb, db, logFirestoreError, OperationType } from './firebase'
 
 export const DRAMAS_COLLECTION = 'dramas'
 
 function assertAdminAuthenticated(): void {
-  if (!auth.currentUser) {
+  if (!adminAuth.currentUser) {
     throw new Error('يجب تسجيل دخول الأدمن عبر Firebase Auth قبل تعديل أو حذف المسلسلات في Firestore.')
   }
 }
 
-const OPTIONAL_DRAMA_FIELDS = new Set(['originalTitle', 'featured', 'isShortDrama', 'updatedAt'])
+const OPTIONAL_DRAMA_FIELDS = new Set([
+  'originalTitle',
+  'featured',
+  'isShortDrama',
+  'updatedAt',
+  'episodeDurationMinutes',
+  'sourceMaterial',
+  'season',
+  'releaseDay',
+  'arabRating',
+  'relatedIds',
+])
 
 /**
  * Recursively remove undefined values (and null for optional top-level drama fields)
@@ -62,6 +73,13 @@ function buildDramaPayload(drama: Drama, updatedAt: string): Record<string, unkn
 }
 
 function normalizeDocToDrama(id: string, data: Record<string, unknown>): Drama {
+  const seasonVal =
+    data.season === 'winter' ||
+    data.season === 'spring' ||
+    data.season === 'summer' ||
+    data.season === 'fall'
+      ? (data.season as DramaSeason)
+      : undefined
   return {
     id: typeof data.id === 'string' && data.id ? data.id : id,
     titleAr: typeof data.titleAr === 'string' ? data.titleAr : '',
@@ -69,6 +87,11 @@ function normalizeDocToDrama(id: string, data: Record<string, unknown>): Drama {
     originalTitle: typeof data.originalTitle === 'string' ? data.originalTitle : undefined,
     year: typeof data.year === 'number' ? data.year : 2025,
     totalEpisodes: typeof data.totalEpisodes === 'number' ? data.totalEpisodes : 1,
+    episodeDurationMinutes:
+      typeof data.episodeDurationMinutes === 'number' ? data.episodeDurationMinutes : undefined,
+    sourceMaterial: typeof data.sourceMaterial === 'string' ? data.sourceMaterial : undefined,
+    season: seasonVal,
+    releaseDay: typeof data.releaseDay === 'string' ? data.releaseDay : undefined,
     status:
       data.status === 'ongoing' || data.status === 'completed' || data.status === 'upcoming'
         ? data.status
@@ -76,12 +99,14 @@ function normalizeDocToDrama(id: string, data: Record<string, unknown>): Drama {
     genres: Array.isArray(data.genres) ? (data.genres as string[]) : ['رومانسي'],
     platform: typeof data.platform === 'string' ? data.platform : 'iQIYI',
     rating: typeof data.rating === 'number' ? data.rating : 85,
+    arabRating: typeof data.arabRating === 'number' ? data.arabRating : undefined,
     likesCount: typeof data.likesCount === 'number' ? data.likesCount : 0,
     viewsCount: typeof data.viewsCount === 'number' ? data.viewsCount : 0,
     poster: typeof data.poster === 'string' ? data.poster : '/images/blue-moon.jpg',
     backdrop: typeof data.backdrop === 'string' ? data.backdrop : '/images/blue-moon.jpg',
     synopsis: typeof data.synopsis === 'string' ? data.synopsis : '',
     cast: Array.isArray(data.cast) ? (data.cast as Drama['cast']) : [],
+    relatedIds: Array.isArray(data.relatedIds) ? (data.relatedIds as string[]) : undefined,
     featured: Boolean(data.featured),
     isShortDrama: Boolean(data.isShortDrama),
     introEndSeconds: typeof data.introEndSeconds === 'number' ? data.introEndSeconds : 20,
@@ -149,7 +174,7 @@ export async function saveDramaToFirestore(drama: Drama): Promise<void> {
   const path = `${DRAMAS_COLLECTION}/${drama.id}`
   try {
     const payload = buildDramaPayload(drama, new Date().toISOString())
-    await setDoc(doc(db, DRAMAS_COLLECTION, drama.id), payload)
+    await setDoc(doc(adminDb, DRAMAS_COLLECTION, drama.id), payload)
   } catch (err) {
     const msg = logFirestoreError(err, OperationType.WRITE, path)
     throw new Error(msg)
@@ -163,7 +188,7 @@ export async function deleteDramaFromFirestore(dramaId: string): Promise<void> {
   assertAdminAuthenticated()
   const path = `${DRAMAS_COLLECTION}/${dramaId}`
   try {
-    await deleteDoc(doc(db, DRAMAS_COLLECTION, dramaId))
+    await deleteDoc(doc(adminDb, DRAMAS_COLLECTION, dramaId))
   } catch (err) {
     const msg = logFirestoreError(err, OperationType.DELETE, path)
     throw new Error(msg)
@@ -181,10 +206,10 @@ export async function batchSaveDramasToFirestore(dramas: Drama[]): Promise<void>
     const CHUNK_SIZE = 400
     for (let i = 0; i < dramas.length; i += CHUNK_SIZE) {
       const chunk = dramas.slice(i, i + CHUNK_SIZE)
-      const batch = writeBatch(db)
+      const batch = writeBatch(adminDb)
       const now = new Date().toISOString()
       for (const drama of chunk) {
-        const ref = doc(db, DRAMAS_COLLECTION, drama.id)
+        const ref = doc(adminDb, DRAMAS_COLLECTION, drama.id)
         batch.set(ref, buildDramaPayload(drama, now))
       }
       await batch.commit()
