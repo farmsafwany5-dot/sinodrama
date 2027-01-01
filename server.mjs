@@ -29,7 +29,12 @@ function getCacheHeader(relPath) {
   if (relPath.startsWith('assets/')) {
     return 'public, max-age=31536000, immutable'
   }
-  if (relPath === 'index.html' || relPath === 'sw.js' || relPath === 'manifest.webmanifest') {
+  if (
+    relPath === 'index.html' ||
+    relPath === 'sw.js' ||
+    relPath === 'manifest.webmanifest' ||
+    relPath === 'manifest.json'
+  ) {
     return 'no-cache'
   }
   return 'public, max-age=86400'

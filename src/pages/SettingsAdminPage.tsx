@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react'
 import {
   CheckCircle2,
+  Cloud,
+  CloudOff,
+  CloudUpload,
   Database,
   Download,
   Edit3,
@@ -9,6 +12,7 @@ import {
   KeyRound,
   Loader2,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sliders,
   Trash2,
@@ -24,6 +28,7 @@ import {
   parseImportedCsv,
   parseImportedJson,
 } from '../services/exportImport'
+import { firebaseConfig } from '../services/firebase'
 import {
   detectTmdbKeyType,
   normalizeTmdbKey,
@@ -37,9 +42,13 @@ export function SettingsAdminPage() {
   const {
     dramas,
     settings,
+    firestoreStatus,
+    firestoreError,
     addDrama,
     updateDrama,
     deleteDrama,
+    syncLocalDramasToFirestore,
+    refreshDramasFromFirestore,
     updateSettings,
     clearWatchHistory,
     resetSeedData,
@@ -57,8 +66,27 @@ export function SettingsAdminPage() {
   const [showTmdbKey, setShowTmdbKey] = useState(false)
   const [tmdbTesting, setTmdbTesting] = useState(false)
   const [tmdbStatus, setTmdbStatus] = useState<TmdbConnectionTestResult | null>(null)
+  const [firestoreBusy, setFirestoreBusy] = useState<'upload' | 'refresh' | null>(null)
   const jsonInputRef = useRef<HTMLInputElement>(null)
   const csvInputRef = useRef<HTMLInputElement>(null)
+
+  const handleUploadAllToFirestore = async () => {
+    setFirestoreBusy('upload')
+    try {
+      await syncLocalDramasToFirestore()
+    } finally {
+      setFirestoreBusy(null)
+    }
+  }
+
+  const handleRefreshFromFirestore = async () => {
+    setFirestoreBusy('refresh')
+    try {
+      await refreshDramasFromFirestore()
+    } finally {
+      setFirestoreBusy(null)
+    }
+  }
 
   const detectedKeyType = detectTmdbKeyType(tmdbDraft)
 
@@ -122,9 +150,114 @@ export function SettingsAdminPage() {
       <div>
         <h1 className="text-2xl font-black text-white sm:text-3xl">الإعدادات وإدارة المحتوى</h1>
         <p className="mt-1 text-sm text-[#a3a3b5]">
-          تحكّم في المسلسلات والحلقات، النسخ الاحتياطية، إعدادات المشغل، ومفتاح TMDB API
+          تحكّم في المسلسلات والحلقات عبر Firestore، النسخ الاحتياطية، إعدادات المشغل، ومفتاح TMDB API
         </p>
       </div>
+
+      {/* Firebase Firestore Sync */}
+      <section className="rounded-3xl border border-white/8 bg-[#15151d] p-5 sm:p-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
+            {firestoreStatus === 'error' ? (
+              <CloudOff className="h-5 w-5 text-rose-400" />
+            ) : (
+              <Cloud className="h-5 w-5 text-amber-400" />
+            )}
+            مزامنة قاعدة البيانات (Firebase Firestore)
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              dir="ltr"
+              className="rounded-full border border-white/10 bg-[#0b0b0f] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#d4d4e0]"
+            >
+              {firebaseConfig.projectId}
+            </span>
+            {firestoreStatus === 'connected' && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                متصل ومزامَن ✅
+              </span>
+            )}
+            {firestoreStatus === 'connecting' && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-bold text-sky-300">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                جارٍ الاتصال...
+              </span>
+            )}
+            {firestoreStatus === 'empty' && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                المجموعة فارغة
+              </span>
+            )}
+            {firestoreStatus === 'error' && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
+                <XCircle className="h-3.5 w-3.5" />
+                خطأ في الاتصال ⚠️
+              </span>
+            )}
+          </div>
+        </div>
+
+        <p className="text-xs leading-relaxed text-[#a3a3b5]">
+          تُقرأ <strong className="text-white">المسلسلات والحلقات</strong> لحظياً من مجموعة{' '}
+          <code dir="ltr" className="rounded bg-[#0b0b0f] px-1.5 py-0.5 font-mono text-[11px] text-[#f5b301]">
+            dramas
+          </code>{' '}
+          وتُحفظ تلقائياً عند الإضافة أو التعديل أو الحذف. أما{' '}
+          <strong className="text-white">إعدادات المشغل، الترجمة، المفضلة، التقييمات، وسجل التوقف</strong>{' '}
+          فتبقى محفوظة لكل مستخدم داخل <code dir="ltr" className="font-mono text-[11px] text-[#d4d4e0]">localStorage</code>.
+        </p>
+
+        {firestoreError && (
+          <div
+            role="alert"
+            className="mt-3 flex flex-col gap-2 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-3 text-xs font-bold text-rose-200 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-2">
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <span className="leading-relaxed">{firestoreError}</span>
+            </div>
+            <a
+              href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/rules?utm_source=antigravity`}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 rounded-lg bg-rose-500/20 px-3 py-1.5 text-[11px] font-bold text-rose-100 transition hover:bg-rose-500/30"
+            >
+              فتح قواعد Firestore
+            </a>
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            disabled={firestoreBusy !== null || dramas.length === 0}
+            onClick={() => void handleUploadAllToFirestore()}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#f5b301] px-4 py-2.5 text-xs font-extrabold text-[#0b0b0f] transition hover:bg-[#ffcf4a] disabled:opacity-60"
+          >
+            {firestoreBusy === 'upload' ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <CloudUpload className="h-4 w-4" />
+            )}
+            <span>
+              {firestoreBusy === 'upload'
+                ? 'جارٍ الرفع...'
+                : `رفع جميع المسلسلات الحالية إلى Firestore (${dramas.length})`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={firestoreBusy !== null}
+            onClick={() => void handleRefreshFromFirestore()}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-white/8 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/15 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${firestoreBusy === 'refresh' ? 'animate-spin' : ''}`} />
+            <span>{firestoreBusy === 'refresh' ? 'جارٍ التحديث...' : 'تحديث الآن من Firestore'}</span>
+          </button>
+        </div>
+      </section>
 
       {/* Player & User Preferences */}
       <section className="rounded-3xl border border-white/8 bg-[#15151d] p-5 sm:p-6">
@@ -473,7 +606,7 @@ export function SettingsAdminPage() {
                   onClick={async () => {
                     const ok = await confirm({
                       title: `حذف «${d.titleAr}»؟`,
-                      message: 'سيتم حذف هذا المسلسل وحلقاته وسجل مشاهدته من مكتبتك المحلية نهائياً.',
+                      message: 'سيتم حذف هذا المسلسل وحلقاته من قاعدة بيانات Firestore ومن جهازك نهائياً.',
                       confirmLabel: 'حذف المسلسل',
                       tone: 'danger',
                     })

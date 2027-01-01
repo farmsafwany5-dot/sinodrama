@@ -17,3 +17,6 @@ README.md
 tsconfig*.json
 vite.config.ts
 capacitor.config.ts
+node_modules/
+android/
+firestore.rules

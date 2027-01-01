@@ -2,6 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import type { ConfirmDialogState } from '../components/common/ConfirmDialog'
 import { SEED_COMMENTS, SEED_DRAMAS, SEED_USER_STATES, SEED_WATCH_PROGRESS } from '../data/seedDramas'
+import {
+  batchSaveDramasToFirestore,
+  deleteDramaFromFirestore,
+  fetchDramasFromFirestore,
+  saveDramaToFirestore,
+  subscribeToDramas,
+} from '../services/firestoreDramas'
 import { cacheDb, DEFAULT_SETTINGS, storageService } from '../services/storage'
 import type {
   AppDataBackup,
@@ -15,6 +22,8 @@ import type {
   UserDramaState,
   WatchProgress,
 } from '../types'
+
+export type FirestoreSyncStatus = 'connecting' | 'connected' | 'empty' | 'error'
 
 interface NavigationState {
   route: PageRoute
@@ -34,18 +43,22 @@ interface AppContextValue {
   nav: NavigationState
   toasts: ToastMessage[]
   searchHistory: string[]
+  firestoreStatus: FirestoreSyncStatus
+  firestoreError: string | null
 
   // Navigation
   navigate: (next: NavigationState) => void
   openDrama: (dramaId: string, options?: { episodeId?: string; autoPlay?: boolean }) => void
 
-  // Drama CRUD (Admin)
+  // Drama CRUD (Admin + Firestore auto-sync)
   addDrama: (drama: Drama) => void
   updateDrama: (drama: Drama) => void
   deleteDrama: (dramaId: string) => void
   resetSeedData: () => void
+  syncLocalDramasToFirestore: () => Promise<void>
+  refreshDramasFromFirestore: () => Promise<void>
 
-  // User interactions
+  // User interactions (stored per-user in localStorage)
   getUserState: (dramaId: string) => UserDramaState
   setLibraryStatus: (dramaId: string, status: LibraryStatus) => void
   toggleLike: (dramaId: string) => void
@@ -158,6 +171,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
   const [nav, setNav] = useState<NavigationState>(() => parseHashToNav())
   const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const [firestoreStatus, setFirestoreStatus] = useState<FirestoreSyncStatus>('connecting')
+  const [firestoreError, setFirestoreError] = useState<string | null>(null)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const confirmResolverRef = useRef<((value: boolean) => void) | null>(null)
 
@@ -175,7 +190,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     resolver?.(accepted)
   }, [])
 
-  // Persist changes to localStorage
+  // Subscribe to Firestore shared dramas catalog (real-time across all devices)
+  useEffect(() => {
+    const unsubscribe = subscribeToDramas(
+      (cloudDramas) => {
+        setFirestoreError(null)
+        if (cloudDramas.length === 0) {
+          setFirestoreStatus('empty')
+        } else {
+          setFirestoreStatus('connected')
+          setDramas(cloudDramas)
+        }
+      },
+      (errMessage) => {
+        setFirestoreStatus('error')
+        setFirestoreError(errMessage)
+      },
+    )
+    return () => unsubscribe()
+  }, [])
+
+  // Cache dramas locally for instant startup & offline fallback;
+  // per-user player settings, favorites, progress, and comments stay strictly in localStorage.
   useEffect(() => {
     storageService.saveDramas(dramas)
   }, [dramas])
@@ -381,6 +417,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (drama: Drama) => {
       setDramas((prev) => [drama, ...prev])
       notify('success', `تمت إضافة «${drama.titleAr}» بنجاح`)
+      void saveDramaToFirestore(drama)
+        .then(() => {
+          setFirestoreStatus('connected')
+          setFirestoreError(null)
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : 'تعذر الحفظ في Firestore'
+          setFirestoreStatus('error')
+          setFirestoreError(msg)
+          notify('warning', 'حُفظ محلياً فقط — تعذر الحفظ في Firestore', msg)
+        })
     },
     [notify],
   )
@@ -389,6 +436,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (drama: Drama) => {
       setDramas((prev) => prev.map((d) => (d.id === drama.id ? drama : d)))
       notify('success', `تم تحديث «${drama.titleAr}»`)
+      void saveDramaToFirestore(drama)
+        .then(() => {
+          setFirestoreStatus('connected')
+          setFirestoreError(null)
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : 'تعذر التحديث في Firestore'
+          setFirestoreStatus('error')
+          setFirestoreError(msg)
+          notify('warning', 'حُفظ محلياً فقط — تعذر التحديث في Firestore', msg)
+        })
     },
     [notify],
   )
@@ -402,9 +460,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return next
       })
       notify('info', 'تم حذف المسلسل')
+      void deleteDramaFromFirestore(dramaId).catch((err) => {
+        const msg = err instanceof Error ? err.message : 'تعذر الحذف من Firestore'
+        setFirestoreStatus('error')
+        setFirestoreError(msg)
+        notify('warning', 'حُذف محلياً فقط — تعذر الحذف من Firestore', msg)
+      })
     },
     [notify],
   )
+
+  const syncLocalDramasToFirestore = useCallback(async () => {
+    try {
+      await batchSaveDramasToFirestore(dramas)
+      setFirestoreStatus('connected')
+      setFirestoreError(null)
+      notify('success', `تم رفع ${dramas.length} مسلسل بنجاح إلى Firestore`)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر رفع المسلسلات إلى Firestore'
+      setFirestoreStatus('error')
+      setFirestoreError(msg)
+      notify('error', 'فشل الرفع إلى Firestore', msg)
+    }
+  }, [dramas, notify])
+
+  const refreshDramasFromFirestore = useCallback(async () => {
+    setFirestoreStatus('connecting')
+    try {
+      const cloudDramas = await fetchDramasFromFirestore()
+      setFirestoreError(null)
+      if (cloudDramas.length === 0) {
+        setFirestoreStatus('empty')
+        notify('info', 'مجموعة dramas في Firestore فارغة حالياً')
+      } else {
+        setDramas(cloudDramas)
+        setFirestoreStatus('connected')
+        notify('success', `تمت مزامنة ${cloudDramas.length} مسلسل من Firestore`)
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر الاتصال بـ Firestore'
+      setFirestoreStatus('error')
+      setFirestoreError(msg)
+      notify('error', 'فشل تحديث البيانات من Firestore', msg)
+    }
+  }, [notify])
 
   const resetSeedData = useCallback(() => {
     setDramas(SEED_DRAMAS)
@@ -412,7 +511,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setWatchProgress(SEED_WATCH_PROGRESS)
     setComments(SEED_COMMENTS)
     setSettings(DEFAULT_SETTINGS)
-    notify('success', 'تمت استعادة البيانات التجريبية الافتراضية')
+    notify('success', 'تمت استعادة البيانات التجريبية محلياً')
   }, [notify])
 
   const addComment = useCallback(
@@ -474,7 +573,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const importBackup = useCallback(
     (backup: AppDataBackup) => {
-      if (backup.dramas.length > 0) setDramas(backup.dramas)
+      if (backup.dramas.length > 0) {
+        setDramas(backup.dramas)
+        void batchSaveDramasToFirestore(backup.dramas)
+          .then(() => {
+            setFirestoreStatus('connected')
+            setFirestoreError(null)
+          })
+          .catch((err) => {
+            const msg = err instanceof Error ? err.message : 'تعذر مزامنة النسخة مع Firestore'
+            setFirestoreStatus('error')
+            setFirestoreError(msg)
+            notify('warning', 'استُوردت محلياً — تعذر رفعها إلى Firestore', msg)
+          })
+      }
       if (backup.userStates) setUserStates(backup.userStates)
       if (backup.watchProgress) setWatchProgress(backup.watchProgress)
       if (backup.comments) setComments(backup.comments)
@@ -486,14 +598,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const mergeDramas = useCallback(
     (newDramas: Drama[]) => {
-      setDramas((prev) => {
-        const existingIds = new Set(prev.map((d) => d.id))
-        const unique = newDramas.filter((d) => !existingIds.has(d.id))
-        return [...unique, ...prev]
-      })
+      const existingIds = new Set(dramas.map((d) => d.id))
+      const unique = newDramas.filter((d) => !existingIds.has(d.id))
+      if (unique.length > 0) {
+        setDramas((prev) => {
+          const prevIds = new Set(prev.map((d) => d.id))
+          return [...unique.filter((d) => !prevIds.has(d.id)), ...prev]
+        })
+        void batchSaveDramasToFirestore(unique)
+          .then(() => {
+            setFirestoreStatus('connected')
+            setFirestoreError(null)
+          })
+          .catch((err) => {
+            const msg = err instanceof Error ? err.message : 'تعذر رفع ملف CSV إلى Firestore'
+            setFirestoreStatus('error')
+            setFirestoreError(msg)
+            notify('warning', 'أُضيفت محلياً — تعذر رفعها إلى Firestore', msg)
+          })
+      }
       notify('success', `تم استيراد ${newDramas.length} مسلسل من ملف CSV`)
     },
-    [notify],
+    [dramas, notify],
   )
 
   const clearTmdbCache = useCallback(async () => {
@@ -511,12 +637,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       nav,
       toasts,
       searchHistory,
+      firestoreStatus,
+      firestoreError,
       navigate,
       openDrama,
       addDrama,
       updateDrama,
       deleteDrama,
       resetSeedData,
+      syncLocalDramasToFirestore,
+      refreshDramasFromFirestore,
       getUserState,
       setLibraryStatus,
       toggleLike,
@@ -553,6 +683,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deleteDrama,
       dismissToast,
       dramas,
+      firestoreError,
+      firestoreStatus,
       getUserState,
       importBackup,
       markEpisodeWatched,
@@ -561,6 +693,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       navigate,
       notify,
       openDrama,
+      refreshDramasFromFirestore,
       removeProgressItem,
       resetSeedData,
       saveEpisodeProgress,
@@ -568,6 +701,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLibraryStatus,
       setUserRating,
       settings,
+      syncLocalDramasToFirestore,
       toasts,
       toggleLike,
       updateDrama,
