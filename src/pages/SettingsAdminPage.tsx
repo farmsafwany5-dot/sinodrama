@@ -1,14 +1,19 @@
 import { useRef, useState } from 'react'
 import {
+  CheckCircle2,
   Database,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   KeyRound,
+  Loader2,
   Plus,
   RotateCcw,
   Sliders,
   Trash2,
   Upload,
+  XCircle,
 } from 'lucide-react'
 import { DramaFormModal } from '../components/admin/DramaFormModal'
 import { SmartImage } from '../components/common/SmartImage'
@@ -19,6 +24,12 @@ import {
   parseImportedCsv,
   parseImportedJson,
 } from '../services/exportImport'
+import {
+  detectTmdbKeyType,
+  normalizeTmdbKey,
+  testTmdbConnection,
+} from '../services/tmdb'
+import type { TmdbConnectionTestResult } from '../services/tmdb'
 import { STATUS_LABELS } from '../types'
 import type { Drama } from '../types'
 
@@ -41,8 +52,41 @@ export function SettingsAdminPage() {
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editingDrama, setEditingDrama] = useState<Drama | null>(null)
+  const [tmdbDraft, setTmdbDraft] = useState(settings.tmdbApiKey)
+  const [showTmdbKey, setShowTmdbKey] = useState(false)
+  const [tmdbTesting, setTmdbTesting] = useState(false)
+  const [tmdbStatus, setTmdbStatus] = useState<TmdbConnectionTestResult | null>(null)
   const jsonInputRef = useRef<HTMLInputElement>(null)
   const csvInputRef = useRef<HTMLInputElement>(null)
+
+  const detectedKeyType = detectTmdbKeyType(tmdbDraft)
+
+  const handleTestAndSaveTmdb = async () => {
+    const normalized = normalizeTmdbKey(tmdbDraft)
+    if (!normalized) {
+      updateSettings({ tmdbApiKey: '' })
+      setTmdbStatus({
+        ok: false,
+        keyType: 'empty',
+        message: 'يرجى لصق مفتاح API Key (v3) أو Read Access Token (v4) أولاً.',
+      })
+      return
+    }
+
+    setTmdbTesting(true)
+    setTmdbStatus(null)
+    const result = await testTmdbConnection(normalized)
+    setTmdbTesting(false)
+    setTmdbStatus(result)
+
+    if (result.ok) {
+      setTmdbDraft(normalized)
+      updateSettings({ tmdbApiKey: normalized })
+      notify('success', 'نجح الاتصال بـ TMDB وتم حفظ المفتاح ✅')
+    } else {
+      notify('error', 'فشل التحقق من مفتاح TMDB ❌', result.message)
+    }
+  }
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -154,28 +198,118 @@ export function SettingsAdminPage() {
 
       {/* TMDB API Key & Cache */}
       <section className="rounded-3xl border border-white/8 bg-[#15151d] p-5 sm:p-6">
-        <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold text-white">
-          <KeyRound className="h-5 w-5 text-[#f5b301]" />
-          مفتاح TMDB API (اختياري)
-        </h2>
-        <p className="mb-3 text-xs text-[#a3a3b5]">
-          أدخل مفتاح TMDB لجلب البوسترات والقصص تلقائياً عند إضافة مسلسل جديد. تُحفَظ النتائج محلياً في IndexedDB لتسريع الأداء.
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
+            <KeyRound className="h-5 w-5 text-[#f5b301]" />
+            مفتاح TMDB API (اختياري)
+          </h2>
+          <div className="flex items-center gap-2">
+            {detectedKeyType !== 'empty' && (
+              <span className="rounded-full border border-[#f5b301]/30 bg-[#f5b301]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#f5b301]">
+                {detectedKeyType === 'v4' ? 'Read Access Token (v4)' : 'API Key (v3)'}
+              </span>
+            )}
+            {settings.tmdbApiKey && (
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                محفوظ
+              </span>
+            )}
+          </div>
+        </div>
+        <p className="mb-3 text-xs leading-relaxed text-[#a3a3b5]">
+          يدعم التطبيق تلقائياً كلاً من{' '}
+          <strong className="text-white">API Key (v3)</strong> القصير و{' '}
+          <strong className="text-white">Read Access Token (v4)</strong> الطويل. ألصق المفتاح ثم
+          اضغط <strong className="text-[#f5b301]">«اختبار الاتصال وحفظ»</strong> للتأكد من عمله.
         </p>
+
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            type="password"
-            value={settings.tmdbApiKey}
-            onChange={(e) => updateSettings({ tmdbApiKey: e.target.value })}
-            placeholder="أدخل مفتاح TMDB v3 API Key..."
-            className="flex-1 rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2.5 text-xs text-white placeholder:text-[#6b6b80] focus:border-[#f5b301] focus:outline-none"
-          />
+          <div className="relative flex-1">
+            <input
+              type={showTmdbKey ? 'text' : 'password'}
+              dir="ltr"
+              value={tmdbDraft}
+              onChange={(e) => {
+                setTmdbDraft(e.target.value)
+                setTmdbStatus(null)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void handleTestAndSaveTmdb()
+                }
+              }}
+              placeholder="ألصق API Key (v3) أو Read Access Token (v4)..."
+              className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] py-2.5 pr-3 pl-10 text-left font-mono text-xs text-white placeholder:text-right placeholder:font-sans placeholder:text-[#6b6b80] focus:border-[#f5b301] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowTmdbKey((v) => !v)}
+              aria-label={showTmdbKey ? 'إخفاء المفتاح' : 'إظهار المفتاح'}
+              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#a3a3b5] hover:bg-white/10 hover:text-white"
+            >
+              {showTmdbKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={tmdbTesting}
+            onClick={() => void handleTestAndSaveTmdb()}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#f5b301] px-4 py-2.5 text-xs font-extrabold text-[#0b0b0f] transition hover:bg-[#ffcf4a] disabled:opacity-60"
+          >
+            {tmdbTesting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4" />
+            )}
+            <span>{tmdbTesting ? 'جارٍ الاختبار...' : 'اختبار الاتصال وحفظ'}</span>
+          </button>
+        </div>
+
+        {/* Inline TMDB Connection Test Result */}
+        {tmdbStatus && (
+          <div
+            role="status"
+            className={`mt-3 flex items-start gap-2.5 rounded-2xl border px-3.5 py-3 text-xs font-bold ${
+              tmdbStatus.ok
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+            }`}
+          >
+            {tmdbStatus.ok ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+            ) : (
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            )}
+            <span className="leading-relaxed">
+              {tmdbStatus.ok ? '✅ ' : '❌ '}
+              {tmdbStatus.message}
+            </span>
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void clearTmdbCache()}
-            className="rounded-xl bg-white/8 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/15"
+            className="rounded-xl bg-white/8 px-3.5 py-2 text-xs font-bold text-[#d4d4e0] transition hover:bg-white/15 hover:text-white"
           >
             مسح ذاكرة Cache
           </button>
+          {settings.tmdbApiKey && (
+            <button
+              type="button"
+              onClick={() => {
+                setTmdbDraft('')
+                updateSettings({ tmdbApiKey: '' })
+                setTmdbStatus(null)
+                notify('info', 'تم حذف مفتاح TMDB المحفوظ')
+              }}
+              className="rounded-xl bg-rose-500/12 px-3.5 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-500/20"
+            >
+              إزالة المفتاح
+            </button>
+          )}
         </div>
       </section>
 

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Loader2, Plus, Search, Trash2, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Loader2, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
-import { searchTmdbSeries } from '../../services/tmdb'
-import type { TmdbSearchResult } from '../../services/tmdb'
+import { fetchTmdbSeriesDetails, searchTmdbSeries } from '../../services/tmdb'
+import type { TmdbSearchResult, TmdbSeriesDetails } from '../../services/tmdb'
 import { GENRE_OPTIONS, PLATFORM_OPTIONS } from '../../types'
 import type { Drama, DramaStatus, Episode, VideoSourceType } from '../../types'
 
@@ -48,6 +48,7 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
 
   const [titleAr, setTitleAr] = useState(initialDrama?.titleAr ?? '')
   const [titleEn, setTitleEn] = useState(initialDrama?.titleEn ?? '')
+  const [originalTitle, setOriginalTitle] = useState(initialDrama?.originalTitle ?? '')
   const [year, setYear] = useState(initialDrama?.year ?? 2026)
   const [totalEpisodes, setTotalEpisodes] = useState(initialDrama?.totalEpisodes ?? 24)
   const [status, setStatus] = useState<DramaStatus>(initialDrama?.status ?? 'ongoing')
@@ -70,7 +71,9 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   // TMDB autofill
   const [tmdbQuery, setTmdbQuery] = useState('')
   const [tmdbLoading, setTmdbLoading] = useState(false)
+  const [tmdbApplyingId, setTmdbApplyingId] = useState<number | null>(null)
   const [tmdbResults, setTmdbResults] = useState<TmdbSearchResult[]>([])
+  const [tmdbNotice, setTmdbNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null)
 
   const toggleGenre = (genre: string) => {
     setGenres((prev) =>
@@ -78,34 +81,109 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
     )
   }
 
+  const applyTmdbDetails = (details: TmdbSeriesDetails, fromCache = false) => {
+    setTitleAr(details.titleAr)
+    setTitleEn(details.titleEn)
+    setOriginalTitle(details.originalTitle)
+    setYear(details.year)
+    setTotalEpisodes(details.totalEpisodes)
+    setStatus(details.status)
+    if (details.genres.length > 0) setGenres(details.genres)
+    if (details.platform) setPlatform(details.platform)
+    if (details.poster) setPoster(details.poster)
+    if (details.backdrop) setBackdrop(details.backdrop)
+    if (details.synopsis) setSynopsis(details.synopsis)
+    if (details.rating > 0) setRating(details.rating)
+    if (details.cast.length > 0) {
+      setCastText(details.cast.map((c) => `${c.nameAr}|${c.nameEn}`).join(', '))
+    }
+    setTmdbResults([])
+
+    const langNote =
+      details.synopsisLang === 'ar'
+        ? 'بالعربية'
+        : details.synopsisLang === 'en'
+          ? 'مع وصف إنجليزي لعدم توفر وصف عربي'
+          : 'بدون وصف متاح'
+    const cacheNote = fromCache ? ' (من الذاكرة المؤقتة)' : ''
+    const msg = `تم جلب «${details.titleAr}» بنجاح — ${details.totalEpisodes} حلقة، ${details.year}، ${langNote}${cacheNote}.`
+    setTmdbNotice({ type: 'success', text: msg })
+    notify('success', `تمت تعبئة بيانات «${details.titleAr}» تلقائياً`)
+  }
+
   const handleTmdbSearch = async () => {
-    if (!tmdbQuery.trim()) return
+    const q = tmdbQuery.trim()
+    if (!q) {
+      setTmdbNotice({
+        type: 'info',
+        text: 'اكتب اسم المسلسل (مثل Hidden Love) أو رقم TMDB (مثل 210733).',
+      })
+      return
+    }
+    if (!settings.tmdbApiKey.trim()) {
+      setTmdbNotice({
+        type: 'error',
+        text: 'لا يوجد مفتاح TMDB محفوظ. أضف المفتاح واختبر الاتصال من صفحة الإعدادات أولاً.',
+      })
+      return
+    }
+
     setTmdbLoading(true)
+    setTmdbNotice(null)
+    setTmdbResults([])
     try {
-      const { results, fromCache } = await searchTmdbSeries(tmdbQuery, settings.tmdbApiKey)
+      // Direct TMDB ID lookup (e.g., 210733)
+      if (/^\d+$/.test(q)) {
+        const { details, fromCache } = await fetchTmdbSeriesDetails(q, settings.tmdbApiKey)
+        applyTmdbDetails(details, fromCache)
+        return
+      }
+
+      const { results, fromCache } = await searchTmdbSeries(q, settings.tmdbApiKey)
       setTmdbResults(results)
       if (results.length === 0) {
-        notify('info', 'لم يتم العثور على نتائج في TMDB')
+        setTmdbNotice({ type: 'info', text: 'لم يتم العثور على نتائج مطابقة في TMDB.' })
       } else {
-        notify('success', fromCache ? 'تم الجلب من الذاكرة المؤقتة (Cache)' : 'تم جلب النتائج من TMDB')
+        setTmdbNotice({
+          type: 'info',
+          text: `تم العثور على ${results.length} نتيجة${fromCache ? ' (من الذاكرة المؤقتة)' : ''}. اضغط على المسلسل المطلوب لجلب جميع التفاصيل.`,
+        })
       }
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'فشل البحث في TMDB')
+      const msg = err instanceof Error ? err.message : 'فشل الجلب من TMDB'
+      setTmdbNotice({ type: 'error', text: msg })
+      notify('error', msg)
     } finally {
       setTmdbLoading(false)
     }
   }
 
-  const applyTmdbResult = (item: TmdbSearchResult) => {
-    setTitleAr(item.name)
-    setTitleEn(item.originalName)
-    setYear(item.year)
-    if (item.poster) setPoster(item.poster)
-    if (item.backdrop) setBackdrop(item.backdrop)
-    if (item.overview) setSynopsis(item.overview)
-    if (item.rating > 0) setRating(item.rating)
-    setTmdbResults([])
-    notify('success', `تمت تعبئة بيانات «${item.name}» تلقائياً`)
+  const handleSelectTmdbResult = async (item: TmdbSearchResult) => {
+    setTmdbApplyingId(item.id)
+    setTmdbNotice(null)
+    try {
+      const { details, fromCache } = await fetchTmdbSeriesDetails(item.id, settings.tmdbApiKey)
+      applyTmdbDetails(details, fromCache)
+    } catch (err) {
+      // Fallback to search item fields if details request fails
+      setTitleAr(item.name)
+      setTitleEn(item.englishName || item.originalName)
+      setOriginalTitle(item.originalName)
+      setYear(item.year)
+      if (item.poster) setPoster(item.poster)
+      if (item.backdrop) setBackdrop(item.backdrop)
+      if (item.overview) setSynopsis(item.overview)
+      if (item.rating > 0) setRating(item.rating)
+      setTmdbResults([])
+      setTmdbNotice({
+        type: 'info',
+        text: err instanceof Error
+          ? `تمت تعبئة البيانات الأساسية (${err.message}).`
+          : 'تمت تعبئة البيانات الأساسية من نتائج البحث.',
+      })
+    } finally {
+      setTmdbApplyingId(null)
+    }
   }
 
   const updateEpisodeField = (idx: number, patch: Partial<Episode>) => {
@@ -202,6 +280,7 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
       id: tempId,
       titleAr: titleAr.trim(),
       titleEn: titleEn.trim(),
+      originalTitle: originalTitle.trim() || undefined,
       year: Number(year) || 2026,
       totalEpisodes: Number(totalEpisodes) || episodes.length,
       status,
@@ -253,57 +332,106 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
-          {/* Optional TMDB auto-fetch */}
-          <div className="rounded-2xl border border-[#f5b301]/25 bg-[#f5b301]/5 p-3.5">
-            <p className="mb-2 text-xs font-bold text-[#f5b301]">
-              جلب تلقائي من TMDB API (اختياري)
-            </p>
-            <div className="flex gap-2">
+          {/* TMDB auto-fetch (supports name or numeric ID) */}
+          <div className="rounded-2xl border border-[#f5b301]/30 bg-[#f5b301]/6 p-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#f5b301]">
+                <Sparkles className="h-3.5 w-3.5" />
+                جلب من TMDB (بالاسم أو الرقم)
+              </p>
+              {!settings.tmdbApiKey.trim() && (
+                <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300">
+                  أضف المفتاح من الإعدادات أولاً
+                </span>
+              )}
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
                 value={tmdbQuery}
                 onChange={(e) => setTmdbQuery(e.target.value)}
-                placeholder="اكتب اسم المسلسل بالإنجليزية أو الصينية..."
-                className="flex-1 rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs text-white placeholder:text-[#6b6b80] focus:border-[#f5b301] focus:outline-none"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void handleTmdbSearch()
+                  }
+                }}
+                placeholder="مثال: Hidden Love أو رقم TMDB مثل 210733"
+                className="flex-1 rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2.5 text-xs text-white placeholder:text-[#6b6b80] focus:border-[#f5b301] focus:outline-none"
               />
               <button
                 type="button"
-                disabled={tmdbLoading}
-                onClick={handleTmdbSearch}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#f5b301] px-4 py-2 text-xs font-extrabold text-[#0b0b0f] hover:bg-[#ffcf4a] disabled:opacity-50"
+                disabled={tmdbLoading || tmdbApplyingId !== null}
+                onClick={() => void handleTmdbSearch()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#f5b301] px-4 py-2.5 text-xs font-extrabold text-[#0b0b0f] transition hover:bg-[#ffcf4a] disabled:opacity-50"
               >
                 {tmdbLoading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Search className="h-3.5 w-3.5" />
                 )}
-                <span>بحث</span>
+                <span>{tmdbLoading ? 'جارٍ الجلب...' : 'جلب من TMDB'}</span>
               </button>
             </div>
+
+            {tmdbNotice && (
+              <div
+                role="status"
+                className={`mt-2.5 flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] font-bold ${
+                  tmdbNotice.type === 'success'
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                    : tmdbNotice.type === 'error'
+                      ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                      : 'border-white/12 bg-white/6 text-[#d4d4e0]'
+                }`}
+              >
+                {tmdbNotice.type === 'success' ? (
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                ) : tmdbNotice.type === 'error' ? (
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                ) : (
+                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f5b301]" />
+                )}
+                <span className="leading-relaxed">{tmdbNotice.text}</span>
+              </div>
+            )}
+
             {tmdbResults.length > 0 && (
-              <div className="mt-3 grid max-h-40 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
-                {tmdbResults.map((res) => (
-                  <button
-                    key={res.id}
-                    type="button"
-                    onClick={() => applyTmdbResult(res)}
-                    className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#15151d] p-2 text-right transition hover:border-[#f5b301]"
-                  >
-                    {res.poster && (
-                      <img
-                        src={res.poster}
-                        alt={res.name}
-                        className="h-12 w-8 rounded object-cover"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-white">{res.name}</p>
-                      <p className="truncate text-[10px] text-[#a3a3b5]">
-                        {res.originalName} · {res.year}
-                      </p>
-                    </div>
-                  </button>
-                ))}
+              <div className="mt-3 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
+                {tmdbResults.map((res) => {
+                  const isApplying = tmdbApplyingId === res.id
+                  return (
+                    <button
+                      key={res.id}
+                      type="button"
+                      disabled={tmdbApplyingId !== null}
+                      onClick={() => void handleSelectTmdbResult(res)}
+                      className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#15151d] p-2 text-right transition hover:border-[#f5b301] disabled:opacity-60"
+                    >
+                      {res.poster ? (
+                        <img
+                          src={res.poster}
+                          alt={res.name}
+                          className="h-14 w-9 shrink-0 rounded object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-14 w-9 shrink-0 items-center justify-center rounded bg-white/8 text-[10px] text-[#6b6b80]">
+                          TV
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-white">{res.name}</p>
+                        <p className="truncate text-[10px] text-[#a3a3b5]">
+                          {res.englishName || res.originalName} · {res.year}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-[#f5b301]">
+                          {isApplying ? 'جارٍ جلب التفاصيل الكاملة...' : `ID: ${res.id}`}
+                        </p>
+                      </div>
+                      {isApplying && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#f5b301]" />}
+                    </button>
+                  )
+                })}
               </div>
             )}
           </div>
