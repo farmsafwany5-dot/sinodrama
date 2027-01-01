@@ -13,7 +13,6 @@ import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import type { ConfirmDialogState } from '../components/common/ConfirmDialog'
 import { ADMIN_ALLOWED_EMAIL } from '../config/admin'
 import { SEED_COMMENTS, SEED_DRAMAS, SEED_USER_STATES, SEED_WATCH_PROGRESS } from '../data/seedDramas'
-import { initializeAdMob, showBannerAd } from '../services/admob'
 import { initializeAnalytics, trackEvent } from '../services/analytics'
 import { initializeCrashReporting, setCrashUserId } from '../services/crashReporting'
 import { adminAuth, auth, formatFirebaseAuthError, googleProvider } from '../services/firebase'
@@ -304,11 +303,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const confirmResolverRef = useRef<((value: boolean) => void) | null>(null)
 
-  // Initialize Analytics, Crashlytics, and AdMob cleanly once on startup
+  // Initialize Analytics and Crashlytics cleanly once on startup
   useEffect(() => {
     initializeCrashReporting()
     void initializeAnalytics()
-    void initializeAdMob().then(() => showBannerAd())
   }, [])
 
   // Persist liked characters locally

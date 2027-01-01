@@ -127,6 +127,8 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const [muted, setMuted] = useState(false)
   const [playbackRate, setPlaybackRate] = useState(1)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isImmersive, setIsImmersive] = useState(true)
+  const isPlayerFullscreen = isFullscreen || isImmersive
   const [controlsVisible, setControlsVisible] = useState(true)
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const [hoverPercent, setHoverPercent] = useState(0)
@@ -802,25 +804,106 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     video.muted = val === 0
   }
 
-  const toggleFullscreen = useCallback(async () => {
+  const lockLandscapeSafely = useCallback(() => {
+    try {
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (mode: string) => Promise<void>
+      }
+      void orientation?.lock?.('landscape')?.catch(() => {})
+    } catch {
+      // Orientation lock is optional and unsupported on desktop browsers
+    }
+  }, [])
+
+  const unlockOrientationSafely = useCallback(() => {
+    try {
+      screen.orientation?.unlock?.()
+    } catch {
+      // Ignore unsupported orientation unlock
+    }
+  }, [])
+
+  // Auto-enter fullscreen cleanly on mount (falls back seamlessly to full-viewport CSS immersive mode)
+  useEffect(() => {
     const el = containerRef.current
     if (!el) return
+    if (!document.fullscreenElement && typeof el.requestFullscreen === 'function') {
+      el.requestFullscreen()
+        .then(() => {
+          setIsFullscreen(true)
+          lockLandscapeSafely()
+        })
+        .catch(() => {
+          // Keep CSS full-viewport immersive mode when browser blocks programmatic fullscreen
+          setIsImmersive(true)
+        })
+    }
+    return () => {
+      unlockOrientationSafely()
+    }
+  }, [lockLandscapeSafely, unlockOrientationSafely])
+
+  // Prevent background page scrolling while player occupies the full viewport
+  useEffect(() => {
+    if (!isPlayerFullscreen) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prevOverflow
+    }
+  }, [isPlayerFullscreen])
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current
+    if (isPlayerFullscreen) {
+      setIsImmersive(false)
+      unlockOrientationSafely()
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen()
+        } catch {
+          // Ignore exit error
+        }
+      }
+      return
+    }
+
+    setIsImmersive(true)
+    if (!el || typeof el.requestFullscreen !== 'function') return
     try {
       if (!document.fullscreenElement) {
         await el.requestFullscreen()
-      } else {
-        await document.exitFullscreen()
+        lockLandscapeSafely()
       }
     } catch {
-      notify('warning', 'ملء الشاشة غير مدعوم في هذا المتصفح')
+      // CSS immersive fullscreen remains active even if native requestFullscreen is blocked
     }
-  }, [notify])
+  }, [isPlayerFullscreen, lockLandscapeSafely, unlockOrientationSafely])
+
+  const handleClosePlayer = useCallback(async () => {
+    setIsImmersive(false)
+    unlockOrientationSafely()
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen()
+      } catch {
+        // Ignore exit error
+      }
+    }
+    onClose?.()
+  }, [onClose, unlockOrientationSafely])
 
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    const onFs = () => {
+      const nativeActive = Boolean(document.fullscreenElement)
+      setIsFullscreen(nativeActive)
+      if (!nativeActive) {
+        unlockOrientationSafely()
+      }
+    }
     document.addEventListener('fullscreenchange', onFs)
     return () => document.removeEventListener('fullscreenchange', onFs)
-  }, [])
+  }, [unlockOrientationSafely])
 
   const togglePiP = async () => {
     if (isYoutubeServer) {
@@ -939,11 +1022,14 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         toggleMute()
       } else if (e.key.toLowerCase() === 'f') {
         toggleFullscreen()
+      } else if (e.key === 'Escape' && isImmersive && !document.fullscreenElement) {
+        setIsImmersive(false)
+        unlockOrientationSafely()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [seekBy, toggleFullscreen, toggleMute, togglePlay])
+  }, [isImmersive, seekBy, toggleFullscreen, toggleMute, togglePlay, unlockOrientationSafely])
 
   // Active subtitle cue text for currentTime
   const activeCueText = useMemo(() => {
@@ -958,70 +1044,113 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
   return (
     <div className="space-y-3">
-      {/* Multi-server switcher bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#15151d] p-2.5 sm:px-4">
-        <div className="flex items-center gap-2 text-xs font-bold text-[#a3a3b5]">
-          <Server className="h-4 w-4 text-[#e50914]" />
-          <span>السيرفرات:</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {servers.map((srv, idx) => (
+      {/* Multi-server switcher bar (inline mode only; rendered inside top overlay in fullscreen) */}
+      {!isPlayerFullscreen && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#15151d] p-2.5 sm:px-4">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#a3a3b5]">
+            <Server className="h-4 w-4 text-[#e50914]" />
+            <span>السيرفرات:</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {servers.map((srv, idx) => (
+              <button
+                key={srv.id}
+                type="button"
+                onClick={() => {
+                  setServerIndex(idx)
+                  setErrorMsg(null)
+                  setPlaying(false)
+                  setCurrentTime(0)
+                  setDuration(0)
+                  setBufferedEnd(0)
+                }}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  idx === serverIndex
+                    ? 'bg-[#e50914] text-white shadow-md shadow-[#e50914]/30'
+                    : 'bg-white/6 text-[#d4d4e0] hover:bg-white/12 hover:text-white'
+                }`}
+              >
+                {srv.name}
+              </button>
+            ))}
+          </div>
+          {onClose && (
             <button
-              key={srv.id}
               type="button"
-              onClick={() => {
-                setServerIndex(idx)
-                setErrorMsg(null)
-                setPlaying(false)
-                setCurrentTime(0)
-                setDuration(0)
-                setBufferedEnd(0)
-              }}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                idx === serverIndex
-                  ? 'bg-[#e50914] text-white shadow-md shadow-[#e50914]/30'
-                  : 'bg-white/6 text-[#d4d4e0] hover:bg-white/12 hover:text-white'
-              }`}
+              onClick={() => void handleClosePlayer()}
+              className="rounded-xl bg-white/6 p-1.5 text-[#a3a3b5] transition hover:bg-white/15 hover:text-white"
+              aria-label="إغلاق المشغل"
             >
-              {srv.name}
+              <X className="h-4 w-4" />
             </button>
-          ))}
+          )}
         </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl bg-white/6 p-1.5 text-[#a3a3b5] transition hover:bg-white/15 hover:text-white"
-            aria-label="إغلاق المشغل"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </div>
+      )}
 
       {/* Main video stage */}
       <div
         ref={containerRef}
         onMouseMove={wakeControls}
         onMouseLeave={() => playing && openMenu === 'none' && setControlsVisible(false)}
-        className={`relative w-full overflow-hidden rounded-2xl bg-[#0b0b0f] shadow-2xl shadow-black/70 ring-1 ring-white/10 ${
-          isFullscreen ? 'flex h-screen flex-col justify-center rounded-none bg-black' : ''
+        className={`overflow-hidden bg-black ${
+          isPlayerFullscreen
+            ? 'fixed inset-0 z-[100] flex h-dvh w-screen flex-col justify-center rounded-none'
+            : 'relative w-full rounded-2xl bg-[#0b0b0f] shadow-2xl shadow-black/70 ring-1 ring-white/10'
         }`}
       >
         {isExternalIframeMode && activeServer ? (
-          <div className={`w-full ${isFullscreen ? 'h-full' : ''}`}>
-            <div className="flex items-center justify-between border-b border-white/8 bg-[#12121a] px-4 py-2 text-xs">
+          <div className={`flex w-full flex-col ${isPlayerFullscreen ? 'h-full' : ''}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 bg-[#12121a] px-4 py-2 text-xs">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-[#e50914]" />
                 <span className="truncate font-bold text-white">
                   {drama.titleAr} · {episode.titleAr}
                 </span>
               </div>
-              <span className="shrink-0 rounded-full bg-white/8 px-2.5 py-0.5 text-[10px] font-bold text-[#f5b301]">
-                سيرفر خارجي
-              </span>
+              <div className="flex items-center gap-1.5">
+                {isPlayerFullscreen &&
+                  servers.map((srv, idx) => (
+                    <button
+                      key={srv.id}
+                      type="button"
+                      onClick={() => {
+                        setServerIndex(idx)
+                        setErrorMsg(null)
+                        setPlaying(false)
+                        setCurrentTime(0)
+                        setDuration(0)
+                        setBufferedEnd(0)
+                      }}
+                      className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                        idx === serverIndex
+                          ? 'bg-[#e50914] text-white'
+                          : 'bg-white/10 text-[#d4d4e0] hover:bg-white/20'
+                      }`}
+                    >
+                      {srv.name}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+                  aria-label={isPlayerFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
+                >
+                  {isPlayerFullscreen ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
+                </button>
+                {onClose && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClosePlayer()}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-[#e50914]"
+                    aria-label="إغلاق المشغل"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="relative aspect-video w-full overflow-hidden bg-black">
+            <div className={`relative w-full overflow-hidden bg-black ${isPlayerFullscreen ? 'min-h-0 flex-1' : 'aspect-video'}`}>
               <iframe
                 title={`${drama.titleAr} - ${episode.titleAr}`}
                 src={activeServer.url}
@@ -1033,12 +1162,14 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
             </div>
           </div>
         ) : (
-          <div className={`relative w-full overflow-hidden bg-black ${isFullscreen ? 'h-screen' : 'aspect-video'}`}>
+          <div className={`relative w-full overflow-hidden bg-black ${isPlayerFullscreen ? 'h-full flex-1' : 'aspect-video'}`}>
             {isYoutubeServer ? (
-              <div
-                ref={ytHostRef}
-                className="pointer-events-none h-full w-full bg-black [&_iframe]:pointer-events-none [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
-              />
+              <div className="flex h-full w-full items-center justify-center bg-black">
+                <div
+                  ref={ytHostRef}
+                  className="pointer-events-none aspect-video max-h-full w-full max-w-full bg-black [&_iframe]:pointer-events-none [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
+                />
+              </div>
             ) : (
               <video
                 ref={videoRef}
@@ -1243,19 +1374,54 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
             {/* Top info bar */}
             <div
-              className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/95 via-black/70 to-transparent px-4 py-3 pb-7 transition-opacity duration-300 ${
-                controlsVisible ? 'opacity-100' : 'opacity-0'
+              className={`absolute inset-x-0 top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/95 via-black/75 to-transparent px-3 py-3 pb-7 transition-opacity duration-300 sm:px-4 ${
+                controlsVisible || errorMsg ? 'opacity-100' : 'pointer-events-none opacity-0'
               }`}
             >
-              <div className="text-right">
-                <p className="text-xs font-bold text-[#f5b301]">{drama.titleAr}</p>
-                <p className="text-sm font-extrabold text-white">{episode.titleAr}</p>
+              <div className="min-w-0 text-right">
+                <p className="truncate text-xs font-bold text-[#f5b301]">{drama.titleAr}</p>
+                <p className="truncate text-sm font-extrabold text-white">{episode.titleAr}</p>
               </div>
-              <span className="rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-bold text-white/95 ring-1 ring-white/15 backdrop-blur-md">
-                {isYoutubeServer
-                  ? `YouTube API${activeServer?.quality ? ` · ${activeServer.quality}` : ''}`
-                  : activeServer?.quality || activeServer?.type.toUpperCase()}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isPlayerFullscreen &&
+                  servers.map((srv, idx) => (
+                    <button
+                      key={srv.id}
+                      type="button"
+                      onClick={() => {
+                        setServerIndex(idx)
+                        setErrorMsg(null)
+                        setPlaying(false)
+                        setCurrentTime(0)
+                        setDuration(0)
+                        setBufferedEnd(0)
+                      }}
+                      className={`rounded-full px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition ${
+                        idx === serverIndex
+                          ? 'bg-[#e50914] text-white shadow-md shadow-[#e50914]/35'
+                          : 'bg-black/65 text-white/85 ring-1 ring-white/15 hover:bg-white/20 hover:text-white'
+                      }`}
+                    >
+                      {srv.name}
+                    </button>
+                  ))}
+                <span className="rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-bold text-white/95 ring-1 ring-white/15 backdrop-blur-md">
+                  {isYoutubeServer
+                    ? `YouTube API${activeServer?.quality ? ` · ${activeServer.quality}` : ''}`
+                    : activeServer?.quality || activeServer?.type.toUpperCase()}
+                </span>
+                {isPlayerFullscreen && onClose && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClosePlayer()}
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-[#e50914]"
+                    aria-label="إغلاق المشغل"
+                    title="إغلاق المشغل"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Bottom controls overlay */}
@@ -1416,12 +1582,12 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
                   <button
                     type="button"
-                    onClick={toggleFullscreen}
+                    onClick={() => void toggleFullscreen()}
                     className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
-                    aria-label={isFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
-                    title="ملء الشاشة"
+                    aria-label={isPlayerFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
+                    title={isPlayerFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
                   >
-                    {isFullscreen ? (
+                    {isPlayerFullscreen ? (
                       <Minimize className="h-4 w-4" />
                     ) : (
                       <Maximize className="h-4 w-4" />
@@ -1633,15 +1799,26 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                         </p>
                       )}
 
-                      <label className="flex cursor-pointer items-center justify-between border-t border-white/10 pt-2.5 text-xs font-semibold text-[#d4d4e0]">
-                        <span>تشغيل الحلقة التالية تلقائياً</span>
-                        <input
-                          type="checkbox"
-                          checked={settings.autoPlayNext}
-                          onChange={(e) => updateSettings({ autoPlayNext: e.target.checked })}
-                          className="h-4 w-4 accent-[#e50914]"
-                        />
-                      </label>
+                      <div className="space-y-2 border-t border-white/10 pt-2.5">
+                        <label className="flex cursor-pointer items-center justify-between text-xs font-semibold text-[#d4d4e0]">
+                          <span>تخطي المقدمة تلقائياً</span>
+                          <input
+                            type="checkbox"
+                            checked={settings.skipIntroAuto}
+                            onChange={(e) => updateSettings({ skipIntroAuto: e.target.checked })}
+                            className="h-4 w-4 accent-[#f5b301]"
+                          />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-between text-xs font-semibold text-[#d4d4e0]">
+                          <span>تشغيل الحلقة التالية تلقائياً</span>
+                          <input
+                            type="checkbox"
+                            checked={settings.autoPlayNext}
+                            onChange={(e) => updateSettings({ autoPlayNext: e.target.checked })}
+                            className="h-4 w-4 accent-[#e50914]"
+                          />
+                        </label>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1651,8 +1828,9 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         )}
       </div>
 
-      {/* Episode Navigation Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#15151d] px-4 py-3">
+      {/* Episode Navigation Footer (inline mode) */}
+      {!isPlayerFullscreen && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#15151d] px-4 py-3">
         <button
           type="button"
           disabled={!prevEpisode}
@@ -1677,7 +1855,8 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
           <span>الحلقة التالية</span>
           <ChevronLeft className="h-4 w-4" />
         </button>
-      </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -25,7 +25,7 @@ const KEYS = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   autoPlayNext: true,
-  skipIntroAuto: false,
+  skipIntroAuto: true,
   defaultQuality: 'auto',
   tmdbApiKey: '',
   userName: 'مشاهد سينو دراما',
@@ -96,9 +96,30 @@ export const storageService = {
 
   getSettings(): AppSettings {
     const stored = safeRead<Partial<AppSettings>>(KEYS.settings, {})
+    const migrationKey = 'sinodrama_v2_intro_skip_default'
+    let skipIntroAuto = stored.skipIntroAuto ?? DEFAULT_SETTINGS.skipIntroAuto
+    try {
+      if (!localStorage.getItem(migrationKey)) {
+        skipIntroAuto = true
+        localStorage.setItem(migrationKey, '1')
+        const next: AppSettings = {
+          ...DEFAULT_SETTINGS,
+          ...stored,
+          skipIntroAuto: true,
+          subtitleStyle: {
+            ...DEFAULT_SETTINGS.subtitleStyle,
+            ...(stored.subtitleStyle ?? {}),
+          },
+        }
+        safeWrite(KEYS.settings, next)
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
     return {
       ...DEFAULT_SETTINGS,
       ...stored,
+      skipIntroAuto,
       subtitleStyle: {
         ...DEFAULT_SETTINGS.subtitleStyle,
         ...(stored.subtitleStyle ?? {}),

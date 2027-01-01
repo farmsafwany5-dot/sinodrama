@@ -34,7 +34,6 @@ import {
 import { DramaFormModal } from '../components/admin/DramaFormModal'
 import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
-import { ADMOB_INFO } from '../services/admob'
 import { enablePushNotifications, getSavedFcmToken } from '../services/notifications'
 import {
   exportAsJson,
@@ -615,20 +614,13 @@ export function SettingsAdminPage() {
             </button>
           </div>
 
-          {/* SDK Integrations Status (AdMob / FCM / Analytics / Crashlytics) */}
+          {/* SDK Integrations Status (FCM / Analytics / Crashlytics) */}
           <section className="rounded-3xl border border-white/8 bg-[#15151d] p-4 sm:p-6">
             <h3 className="mb-3 flex items-center gap-2 text-base font-extrabold text-white">
               <Activity className="h-5 w-5 text-sky-400" />
-              <span>حالة الإعلانات والتحليلات (SDKs)</span>
+              <span>حالة التنبيهات والتحليلات (SDKs)</span>
             </h3>
-            <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
-              <div className="rounded-2xl border border-white/8 bg-[#0b0b0f]/75 p-3">
-                <p className="font-bold text-white">Google AdMob</p>
-                <p className="mt-1 text-[11px] text-[#a3a3b5]">
-                  {ADMOB_INFO.usingTestIds ? 'معرّفات اختبار Google مفعّلة' : 'معرّفات إنتاج نشطة'}
-                  {' · '}بانر + بيني
-                </p>
-              </div>
+            <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
               <div className="rounded-2xl border border-white/8 bg-[#0b0b0f]/75 p-3">
                 <p className="font-bold text-white">Firebase Analytics</p>
                 <p className="mt-1 text-[11px] text-[#a3a3b5]">

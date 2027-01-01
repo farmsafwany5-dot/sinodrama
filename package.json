@@ -11,7 +11,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@capacitor-community/admob": "^8.5.1",
     "@capacitor-firebase/crashlytics": "^9.0.0",
     "@capacitor/core": "^9.2.1",
     "@capacitor/push-notifications": "^9.0.3",

@@ -22,7 +22,7 @@ export function ToastContainer() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-4 top-20 z-[80] flex flex-col items-center gap-2 sm:inset-x-auto sm:left-6 sm:items-end"
+      className="pointer-events-none fixed inset-x-4 top-20 z-[120] flex flex-col items-center gap-2 sm:inset-x-auto sm:left-6 sm:items-end"
     >
       <AnimatePresence>
         {toasts.map((toast) => {

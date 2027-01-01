@@ -39,7 +39,6 @@ import {
 } from '../utils/dramaMeta'
 import { slugifyCharacter } from '../utils/characters'
 import { formatRatingTen, ratingToPercent, toTenScale } from '../utils/rating'
-import { maybeShowInterstitialAd } from '../services/admob'
 import { trackEvent } from '../services/analytics'
 
 interface DramaDetailsPageProps {
@@ -187,7 +186,6 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
     setActiveTab('episodes')
     setShowPlayer(true)
     trackEvent('play_episode', { drama_id: drama.id, episode_number: ep.number })
-    void maybeShowInterstitialAd()
     if (userState.status === 'none') {
       setLibraryStatus(drama.id, 'watching')
     }
@@ -386,7 +384,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
 
         {/* Video Player (shown when user plays an episode) */}
         {showPlayer && activeEpisode && (
-          <section ref={playerSectionRef} className="relative z-30 scroll-mt-24 pt-1">
+          <section ref={playerSectionRef} className="scroll-mt-24 pt-1">
             <VideoPlayer
               drama={drama}
               episode={activeEpisode}
