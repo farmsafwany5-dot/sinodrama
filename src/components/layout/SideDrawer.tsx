@@ -16,6 +16,7 @@ import {
   Sparkles,
   Star,
   User as UserIcon,
+  Users,
   X,
 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
@@ -59,6 +60,13 @@ const DRAWER_ITEMS: DrawerItem[] = [
     icon: Star,
     nav: { route: 'ranking', rankingMode: 'arab' },
     isActive: (c) => c.route === 'ranking' && c.rankingMode === 'arab',
+  },
+  {
+    id: 'top-characters',
+    label: 'أفضل الشخصيات',
+    icon: Users,
+    nav: { route: 'characters' },
+    isActive: (c) => c.route === 'characters' || c.route === 'character',
     dividerAfter: true,
   },
   {

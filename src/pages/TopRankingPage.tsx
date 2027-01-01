@@ -4,6 +4,7 @@ import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
 import { STATUS_LABELS } from '../types'
 import { getArabRating } from '../utils/dramaMeta'
+import { formatRatingTen, toTenScale } from '../utils/rating'
 
 function formatCount(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
@@ -18,12 +19,16 @@ export function TopRankingPage() {
     return [...dramas].sort((a, b) => {
       if (mode === 'arab') {
         return (
-          getArabRating(b) * 50 +
+          toTenScale(getArabRating(b)) * 500 +
           b.likesCount -
-          (getArabRating(a) * 50 + a.likesCount)
+          (toTenScale(getArabRating(a)) * 500 + a.likesCount)
         )
       }
-      return b.rating * 50 + b.viewsCount * 0.01 - (a.rating * 50 + a.viewsCount * 0.01)
+      return (
+        toTenScale(b.rating) * 500 +
+        b.viewsCount * 0.01 -
+        (toTenScale(a.rating) * 500 + a.viewsCount * 0.01)
+      )
     })
   }, [dramas, mode])
 
@@ -145,7 +150,7 @@ export function TopRankingPage() {
                 <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-[10px] font-bold sm:text-xs">
                   <span className="inline-flex items-center gap-1 text-[#f5b301]">
                     <Star className="h-3 w-3 fill-[#f5b301]" />
-                    {getScore(drama)}
+                    {formatRatingTen(getScore(drama))}
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#ff6b72]">
                     <Heart className="h-3 w-3 fill-[#e50914] text-[#e50914]" />
@@ -209,7 +214,7 @@ export function TopRankingPage() {
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-bold">
                   <span className="inline-flex items-center gap-1 text-[#f5b301] tabular-nums">
                     <Star className="h-3.5 w-3.5 fill-[#f5b301]" />
-                    {getScore(drama)}/100
+                    {formatRatingTen(getScore(drama))}/10
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#ff7b82] tabular-nums">
                     <Heart className="h-3.5 w-3.5 fill-[#e50914] text-[#e50914]" />

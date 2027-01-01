@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import {
+  Activity,
+  Bell,
   Bookmark,
   CheckCircle2,
   ChevronLeft,
@@ -32,6 +34,8 @@ import {
 import { DramaFormModal } from '../components/admin/DramaFormModal'
 import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
+import { ADMOB_INFO } from '../services/admob'
+import { enablePushNotifications, getSavedFcmToken } from '../services/notifications'
 import {
   exportAsJson,
   exportDramasAsCsv,
@@ -122,6 +126,22 @@ export function SettingsAdminPage() {
   const [tmdbTesting, setTmdbTesting] = useState(false)
   const [tmdbStatus, setTmdbStatus] = useState<TmdbConnectionTestResult | null>(null)
   const [firestoreBusy, setFirestoreBusy] = useState<'upload' | 'refresh' | null>(null)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushEnabled, setPushEnabled] = useState(() => Boolean(getSavedFcmToken()))
+
+  const handleEnablePush = async () => {
+    setPushBusy(true)
+    const result = await enablePushNotifications((title, body) => {
+      notify('info', title, body)
+    })
+    setPushBusy(false)
+    if (result.ok) {
+      setPushEnabled(true)
+      notify('success', result.message)
+    } else {
+      notify('warning', 'تنبيه الإشعارات', result.message)
+    }
+  }
 
   const personalJsonInputRef = useRef<HTMLInputElement>(null)
   const jsonInputRef = useRef<HTMLInputElement>(null)
@@ -387,6 +407,38 @@ export function SettingsAdminPage() {
         </div>
       </section>
 
+      {/* Push Notifications (FCM) */}
+      <section className="rounded-3xl border border-white/8 bg-[#15151d] p-4 sm:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f5b301]/15 text-[#f5b301]">
+              <Bell className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-white">إشعارات الحلقات الجديدة (FCM)</h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#a3a3b5]">
+                {pushEnabled
+                  ? 'تم تفعيل الإشعارات لهذا الجهاز عبر Firebase Cloud Messaging.'
+                  : 'استلم تنبيهاً فور نزول الحلقات الجديدة أو المسلسلات المضافة.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={pushBusy}
+            onClick={() => void handleEnablePush()}
+            className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition disabled:opacity-60 ${
+              pushEnabled
+                ? 'border border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                : 'bg-[#f5b301] text-[#0b0b0f] hover:bg-[#ffcf4a]'
+            }`}
+          >
+            {pushBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bell className="h-4 w-4" />}
+            <span>{pushEnabled ? 'مفعّلة ✅' : 'تفعيل الإشعارات'}</span>
+          </button>
+        </div>
+      </section>
+
       {/* Personal Library & Backup */}
       <section className="rounded-3xl border border-white/8 bg-[#15151d] p-4 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -562,6 +614,35 @@ export function SettingsAdminPage() {
               <span>تسجيل خروج</span>
             </button>
           </div>
+
+          {/* SDK Integrations Status (AdMob / FCM / Analytics / Crashlytics) */}
+          <section className="rounded-3xl border border-white/8 bg-[#15151d] p-4 sm:p-6">
+            <h3 className="mb-3 flex items-center gap-2 text-base font-extrabold text-white">
+              <Activity className="h-5 w-5 text-sky-400" />
+              <span>حالة الإعلانات والتحليلات (SDKs)</span>
+            </h3>
+            <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
+              <div className="rounded-2xl border border-white/8 bg-[#0b0b0f]/75 p-3">
+                <p className="font-bold text-white">Google AdMob</p>
+                <p className="mt-1 text-[11px] text-[#a3a3b5]">
+                  {ADMOB_INFO.usingTestIds ? 'معرّفات اختبار Google مفعّلة' : 'معرّفات إنتاج نشطة'}
+                  {' · '}بانر + بيني
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/8 bg-[#0b0b0f]/75 p-3">
+                <p className="font-bold text-white">Firebase Analytics</p>
+                <p className="mt-1 text-[11px] text-[#a3a3b5]">
+                  أحداث التشغيل والتقييم والإعجاب جاهزة
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/8 bg-[#0b0b0f]/75 p-3">
+                <p className="font-bold text-white">Crashlytics</p>
+                <p className="mt-1 text-[11px] text-[#a3a3b5]">
+                  ErrorBoundary + رصد أعطال Android جاهز
+                </p>
+              </div>
+            </div>
+          </section>
 
           {/* Firebase Firestore Sync */}
           <section className="rounded-3xl border border-white/8 bg-[#15151d] p-4 sm:p-6">

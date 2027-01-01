@@ -1,5 +1,6 @@
 import { WEEK_DAYS } from '../types'
 import type { Drama, DramaSeason } from '../types'
+import { toTenScale } from './rating'
 
 const SEASONS: DramaSeason[] = ['winter', 'spring', 'summer', 'fall']
 const DEFAULT_SOURCES = ['رواية ويب', 'عمل أصلي', 'مانهوا', 'مقتبس من تاريخ']
@@ -39,11 +40,11 @@ export function getReleaseDay(drama: Drama): string {
 
 export function getArabRating(drama: Drama): number {
   if (typeof drama.arabRating === 'number' && drama.arabRating > 0) {
-    return Math.min(100, Math.round(drama.arabRating))
+    return toTenScale(drama.arabRating)
   }
-  // Slight deterministic variance based on likes & global rating for Arab audience chart
-  const offset = (stableHash(drama.id) % 9) - 3
-  return Math.min(100, Math.max(60, Math.round(drama.rating + offset)))
+  const base = toTenScale(drama.rating)
+  const offset = ((stableHash(drama.id) % 7) - 3) * 0.1
+  return Math.min(10, Math.max(5, Math.round((base + offset) * 10) / 10))
 }
 
 export function getRelatedDramas(drama: Drama, allDramas: Drama[]): Drama[] {

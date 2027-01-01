@@ -24,6 +24,7 @@ const OPTIONAL_DRAMA_FIELDS = new Set([
   'featured',
   'isShortDrama',
   'updatedAt',
+  'mediaType',
   'episodeDurationMinutes',
   'sourceMaterial',
   'season',
@@ -87,6 +88,8 @@ function normalizeDocToDrama(id: string, data: Record<string, unknown>): Drama {
     originalTitle: typeof data.originalTitle === 'string' ? data.originalTitle : undefined,
     year: typeof data.year === 'number' ? data.year : 2025,
     totalEpisodes: typeof data.totalEpisodes === 'number' ? data.totalEpisodes : 1,
+    mediaType:
+      data.mediaType === 'movie' || data.mediaType === 'series' ? data.mediaType : undefined,
     episodeDurationMinutes:
       typeof data.episodeDurationMinutes === 'number' ? data.episodeDurationMinutes : undefined,
     sourceMaterial: typeof data.sourceMaterial === 'string' ? data.sourceMaterial : undefined,

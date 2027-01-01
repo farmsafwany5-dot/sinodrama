@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronLeft, ChevronRight, Heart, Info, Play, Star } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { STATUS_LABELS } from '../../types'
+import { formatRatingTen } from '../../utils/rating'
 import type { Drama } from '../../types'
 import { SmartImage } from '../common/SmartImage'
 
@@ -72,7 +73,7 @@ export function HeroSlider({ dramas }: HeroSliderProps) {
               </span>
               <span className="inline-flex items-center gap-1 rounded-md bg-[#f5b301]/15 px-2.5 py-1 text-[#f5b301] backdrop-blur-md">
                 <Star className="h-3.5 w-3.5 fill-[#f5b301]" />
-                {current.rating}/100
+                {formatRatingTen(current.rating)}/10
               </span>
               <span className="rounded-md bg-white/10 px-2.5 py-1 text-white/90 backdrop-blur-md">
                 {current.year}

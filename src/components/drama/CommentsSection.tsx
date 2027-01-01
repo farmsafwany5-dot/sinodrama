@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Loader2, LogIn, MessageSquare, Send, Star, Trash2 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
+import { formatRatingTen } from '../../utils/rating'
 import type { UserComment } from '../../types'
 
 interface CommentsSectionProps {
@@ -127,7 +128,7 @@ export function CommentsSection({
                         {c.rating && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#f5b301]/15 px-2 py-0.5 text-[10px] font-bold text-[#f5b301]">
                             <Star className="h-2.5 w-2.5 fill-[#f5b301]" />
-                            {c.rating}/100
+                            {formatRatingTen(c.rating)}/10
                           </span>
                         )}
                       </div>

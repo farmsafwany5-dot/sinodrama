@@ -13,6 +13,9 @@ import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import type { ConfirmDialogState } from '../components/common/ConfirmDialog'
 import { ADMIN_ALLOWED_EMAIL } from '../config/admin'
 import { SEED_COMMENTS, SEED_DRAMAS, SEED_USER_STATES, SEED_WATCH_PROGRESS } from '../data/seedDramas'
+import { initializeAdMob, showBannerAd } from '../services/admob'
+import { initializeAnalytics, trackEvent } from '../services/analytics'
+import { initializeCrashReporting, setCrashUserId } from '../services/crashReporting'
 import { adminAuth, auth, formatFirebaseAuthError, googleProvider } from '../services/firebase'
 import {
   batchSaveDramasToFirestore,
@@ -56,6 +59,7 @@ export type FirestoreSyncStatus = 'connecting' | 'connected' | 'empty' | 'error'
 export interface NavigationState {
   route: PageRoute
   dramaId?: string
+  characterId?: string
   episodeId?: string
   exploreGenre?: string
   exploreQuery?: string
@@ -68,6 +72,7 @@ export interface NavigationState {
 interface AppContextValue {
   dramas: Drama[]
   userStates: Record<string, UserDramaState>
+  likedCharacterIds: string[]
   watchProgress: Record<string, WatchProgress>
   comments: UserComment[]
   settings: AppSettings
@@ -100,6 +105,7 @@ interface AppContextValue {
   // Navigation
   navigate: (next: NavigationState) => void
   openDrama: (dramaId: string, options?: { episodeId?: string; autoPlay?: boolean }) => void
+  openCharacter: (characterId: string) => void
 
   // Drama CRUD (Admin + Firestore auto-sync)
   addDrama: (drama: Drama) => void
@@ -113,6 +119,7 @@ interface AppContextValue {
   getUserState: (dramaId: string) => UserDramaState
   setLibraryStatus: (dramaId: string, status: LibraryStatus) => void
   toggleLike: (dramaId: string) => void
+  toggleCharacterLike: (characterId: string, characterName?: string) => void
   setUserRating: (dramaId: string, rating: number) => void
   markEpisodeWatched: (dramaId: string, episodeId: string, watched: boolean) => void
   saveEpisodeProgress: (progress: Omit<WatchProgress, 'percentage' | 'updatedAt'>) => void
@@ -200,6 +207,10 @@ function parseHashToNav(): NavigationState {
     return { route: 'library', libraryTab: validTab }
   }
   if (pathParts[0] === 'seasons') return { route: 'seasons' }
+  if (pathParts[0] === 'characters') return { route: 'characters' }
+  if (pathParts[0] === 'character' && pathParts[1]) {
+    return { route: 'character', characterId: decodeURIComponent(pathParts[1]) }
+  }
   if (pathParts[0] === 'downloads') return { route: 'downloads' }
   if (pathParts[0] === 'recommendations') return { route: 'recommendations' }
   if (pathParts[0] === 'schedule') return { route: 'schedule' }
@@ -228,6 +239,10 @@ function navToHash(nav: NavigationState): string {
     }
     case 'ranking':
       return nav.rankingMode === 'arab' ? '#/ranking?mode=arab' : '#/ranking?mode=global'
+    case 'characters':
+      return '#/characters'
+    case 'character':
+      return `#/character/${encodeURIComponent(nav.characterId ?? '')}`
     case 'library':
       return nav.libraryTab ? `#/library?tab=${nav.libraryTab}` : '#/library'
     case 'seasons':
@@ -243,11 +258,22 @@ function navToHash(nav: NavigationState): string {
   }
 }
 
+const LIKED_CHARS_STORAGE_KEY = 'sinodrama_liked_characters'
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [dramas, setDramas] = useState<Drama[]>(() => storageService.getDramas(SEED_DRAMAS))
   const [userStates, setUserStates] = useState<Record<string, UserDramaState>>(() =>
     storageService.getUserStates(SEED_USER_STATES),
   )
+  const [likedCharacterIds, setLikedCharacterIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(LIKED_CHARS_STORAGE_KEY)
+      const parsed = raw ? (JSON.parse(raw) as unknown) : []
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  })
   const [watchProgress, setWatchProgress] = useState<Record<string, WatchProgress>>(() =>
     storageService.getWatchProgress(SEED_WATCH_PROGRESS),
   )
@@ -278,11 +304,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const confirmResolverRef = useRef<((value: boolean) => void) | null>(null)
 
+  // Initialize Analytics, Crashlytics, and AdMob cleanly once on startup
+  useEffect(() => {
+    initializeCrashReporting()
+    void initializeAnalytics()
+    void initializeAdMob().then(() => showBannerAd())
+  }, [])
+
+  // Persist liked characters locally
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LIKED_CHARS_STORAGE_KEY, JSON.stringify(likedCharacterIds))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [likedCharacterIds])
+
   // Viewer auth listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setViewerUser(user)
       setViewerAuthLoading(false)
+      setCrashUserId(user?.uid ?? null)
       if (user) {
         const displayName = user.displayName?.trim() || 'مشاهد سينو دراما'
         void syncUserProfileToFirestore(user.uid, {
@@ -433,6 +476,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         episodeId: options?.episodeId,
         autoOpenPlayer: options?.autoPlay,
       })
+    },
+    [navigate],
+  )
+
+  const openCharacter = useCallback(
+    (characterId: string) => {
+      navigate({ route: 'character', characterId })
     },
     [navigate],
   )
@@ -597,8 +647,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         void setDramaLikeInFirestore(dramaId, auth.currentUser.uid, nowLiked)
       }
       notify(nowLiked ? 'success' : 'info', nowLiked ? 'تم الإعجاب بالعمل ❤️' : 'تم إلغاء الإعجاب')
+      trackEvent('like_drama', { drama_id: dramaId, liked: nowLiked })
     },
     [notify, requireViewerAuth, userStates],
+  )
+
+  const toggleCharacterLike = useCallback(
+    (characterId: string, characterName?: string) => {
+      const exists = likedCharacterIds.includes(characterId)
+      const nowLiked = !exists
+      setLikedCharacterIds((prev) =>
+        exists ? prev.filter((id) => id !== characterId) : [...prev, characterId],
+      )
+      trackEvent('like_character', { character_id: characterId, liked: nowLiked })
+      notify(
+        nowLiked ? 'success' : 'info',
+        nowLiked
+          ? `تم الإعجاب بـ ${characterName || 'الشخصية'} ❤️`
+          : `تم إلغاء الإعجاب بـ ${characterName || 'الشخصية'}`,
+      )
+    },
+    [likedCharacterIds, notify],
   )
 
   const setUserRating = useCallback(
@@ -606,7 +675,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!requireViewerAuth('سجّل الدخول لحفظ تقييمك الشخصي ومزامنته عبر أجهزتك.')) {
         return
       }
-      const clamped = Math.min(100, Math.max(1, Math.round(rating)))
+      const clamped = Math.min(10, Math.max(1, Math.round(rating)))
       const nextState: UserDramaState = {
         ...(userStates[dramaId] ?? createDefaultUserState()),
         userRating: clamped,
@@ -616,7 +685,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (auth.currentUser) {
         void saveUserDramaStateToFirestore(auth.currentUser.uid, dramaId, nextState)
       }
-      notify('success', `تم حفظ تقييمك: ${clamped}/100`)
+      trackEvent('rate_drama', { drama_id: dramaId, rating: clamped })
+      notify('success', `تم حفظ تقييمك: ${clamped}/10`)
     },
     [notify, requireViewerAuth, userStates],
   )
@@ -1012,6 +1082,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     () => ({
       dramas,
       userStates,
+      likedCharacterIds,
       watchProgress,
       comments,
       settings,
@@ -1036,6 +1107,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signOutAdmin,
       navigate,
       openDrama,
+      openCharacter,
       addDrama,
       updateDrama,
       deleteDrama,
@@ -1045,6 +1117,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getUserState,
       setLibraryStatus,
       toggleLike,
+      toggleCharacterLike,
       setUserRating,
       markEpisodeWatched,
       saveEpisodeProgress,
@@ -1090,11 +1163,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getUserState,
       importBackup,
       importPersonalBackup,
+      likedCharacterIds,
       markEpisodeWatched,
       mergeDramas,
       nav,
       navigate,
       notify,
+      openCharacter,
       openDrama,
       openViewerAuthModal,
       refreshDramasFromFirestore,
@@ -1113,6 +1188,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signUpViewer,
       syncLocalDramasToFirestore,
       toasts,
+      toggleCharacterLike,
       toggleLike,
       updateDrama,
       updateSettings,

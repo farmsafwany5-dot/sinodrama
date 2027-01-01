@@ -37,6 +37,10 @@ import {
   getReleaseDay,
   getSourceMaterial,
 } from '../utils/dramaMeta'
+import { slugifyCharacter } from '../utils/characters'
+import { formatRatingTen, ratingToPercent, toTenScale } from '../utils/rating'
+import { maybeShowInterstitialAd } from '../services/admob'
+import { trackEvent } from '../services/analytics'
 
 interface DramaDetailsPageProps {
   dramaId: string
@@ -59,6 +63,9 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
     getUserState,
     setLibraryStatus,
     toggleLike,
+    likedCharacterIds,
+    toggleCharacterLike,
+    openCharacter,
     setUserRating,
     markEpisodeWatched,
     navigate,
@@ -74,7 +81,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
   const [selectedEpId, setSelectedEpId] = useState<string | null>(nav.episodeId ?? null)
   const [showPlayer, setShowPlayer] = useState<boolean>(Boolean(nav.autoOpenPlayer))
   const [episodeView, setEpisodeView] = useState<'grid' | 'list'>('grid')
-  const [ratingDraft, setRatingDraft] = useState<number>(85)
+  const [ratingDraft, setRatingDraft] = useState<number>(8)
   const [cloudComments, setCloudComments] = useState<UserComment[]>([])
   const [cloudLikesCount, setCloudLikesCount] = useState<number>(0)
 
@@ -89,7 +96,8 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
     setSelectedEpId(targetEp)
     setShowPlayer(Boolean(nav.autoOpenPlayer))
     if (nav.autoOpenPlayer) setActiveTab('episodes')
-    setRatingDraft(getUserState(drama.id).userRating ?? drama.rating)
+    const existing = getUserState(drama.id).userRating
+    setRatingDraft(Math.max(1, Math.round(toTenScale(existing ?? drama.rating))))
   }, [drama, getUserState, nav.autoOpenPlayer, nav.episodeId])
 
   // Real-time Firestore subscriptions for public comments & live likes count
@@ -178,6 +186,8 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
     setSelectedEpId(ep.id)
     setActiveTab('episodes')
     setShowPlayer(true)
+    trackEvent('play_episode', { drama_id: drama.id, episode_number: ep.number })
+    void maybeShowInterstitialAd()
     if (userState.status === 'none') {
       setLibraryStatus(drama.id, 'watching')
     }
@@ -248,11 +258,11 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-md bg-[#f5b301]/15 px-2.5 py-1 text-[#f5b301]">
                   <Star className="h-3.5 w-3.5 fill-[#f5b301]" />
-                  عالمي: {drama.rating}/100
+                  عالمي: {formatRatingTen(drama.rating)}/10
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-emerald-300">
                   <Star className="h-3.5 w-3.5 fill-emerald-300" />
-                  عربي: {arabRating}/100
+                  عربي: {formatRatingTen(arabRating)}/10
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1 text-white/90">
                   <Calendar className="h-3.5 w-3.5" />
@@ -538,10 +548,19 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
         {/* TAB 2: CAST (فريق العمل) */}
         {activeTab === 'cast' && (
           <section className="rounded-3xl border border-white/8 bg-[#15151d] p-5 sm:p-6">
-            <h2 className="mb-4 flex items-center gap-2 text-lg font-extrabold text-white">
-              <Users className="h-5 w-5 text-[#f5b301]" />
-              فريق العمل والأبطال
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-white">
+                <Users className="h-5 w-5 text-[#f5b301]" />
+                <span>فريق العمل والأبطال</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => navigate({ route: 'characters' })}
+                className="rounded-full bg-white/8 px-3.5 py-1.5 text-xs font-bold text-[#f5b301] transition hover:bg-white/15"
+              >
+                أفضل الشخصيات
+              </button>
+            </div>
             {drama.cast.length === 0 ? (
               <p className="py-10 text-center text-sm text-[#a3a3b5]">
                 لم تُضَف بيانات فريق العمل بعد.
@@ -549,6 +568,8 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {drama.cast.map((member) => {
+                  const charId = slugifyCharacter(member.nameEn, member.nameAr)
+                  const isCharLiked = likedCharacterIds.includes(charId)
                   const subLabel =
                     member.nameEn && member.nameEn !== member.nameAr
                       ? member.role
@@ -558,14 +579,18 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
                   return (
                     <div
                       key={`${member.nameAr}-${member.nameEn}-${member.role ?? ''}`}
-                      className="flex items-center gap-3 rounded-2xl border border-white/6 bg-[#0b0b0f]/75 p-3"
+                      onClick={() => openCharacter(charId)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => e.key === 'Enter' && openCharacter(charId)}
+                      className="flex cursor-pointer items-center gap-3 rounded-2xl border border-white/6 bg-[#0b0b0f]/75 p-3 transition hover:border-[#f5b301]/40"
                     >
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e50914] to-[#7a0a12] text-sm font-black uppercase text-white">
                         {(member.nameAr || member.nameEn).slice(0, 1)}
                       </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-white">
-                          {member.nameAr || member.nameEn}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-white" dir="auto">
+                          {member.nameEn || member.nameAr}
                         </p>
                         {subLabel && (
                           <p className="truncate text-[11px] text-[#a3a3b5]" dir="auto">
@@ -573,6 +598,21 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
                           </p>
                         )}
                       </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleCharacterLike(charId, member.nameEn || member.nameAr)
+                        }}
+                        aria-label={`إعجاب بـ ${member.nameEn || member.nameAr}`}
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                          isCharLiked
+                            ? 'bg-[#e50914]/20 text-[#e50914]'
+                            : 'bg-white/6 text-[#a3a3b5] hover:bg-white/12 hover:text-white'
+                        }`}
+                      >
+                        <Heart className={`h-4 w-4 ${isCharLiked ? 'fill-[#e50914]' : ''}`} />
+                      </button>
                     </div>
                   )
                 })}
@@ -592,12 +632,12 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
             <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <StatTile
                 label="التقييم العالمي"
-                value={`${drama.rating}/100`}
+                value={`${formatRatingTen(drama.rating)}/10`}
                 accent="text-[#f5b301]"
               />
               <StatTile
                 label="التقييم العربي"
-                value={`${arabRating}/100`}
+                value={`${formatRatingTen(arabRating)}/10`}
                 accent="text-emerald-300"
               />
               <StatTile
@@ -613,8 +653,16 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
             </div>
 
             <div className="space-y-4">
-              <ProgressMetric label="مؤشر التقييم العالمي" percent={drama.rating} barClass="bg-[#f5b301]" />
-              <ProgressMetric label="مؤشر التقييم العربي" percent={arabRating} barClass="bg-emerald-400" />
+              <ProgressMetric
+                label="مؤشر التقييم العالمي"
+                percent={ratingToPercent(drama.rating)}
+                barClass="bg-[#f5b301]"
+              />
+              <ProgressMetric
+                label="مؤشر التقييم العربي"
+                percent={ratingToPercent(arabRating)}
+                barClass="bg-emerald-400"
+              />
               <ProgressMetric
                 label="نسبة تقدمك في المشاهدة"
                 percent={
@@ -684,21 +732,22 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
             <div className="mb-3 flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-extrabold text-white">
                 <Star className="h-4 w-4 fill-[#f5b301] text-[#f5b301]" />
-                تقييمك الشخصي (1 إلى 100)
+                تقييمك الشخصي (1 إلى 10)
               </h2>
               <span className="rounded-full bg-[#f5b301]/15 px-3 py-0.5 text-sm font-black text-[#f5b301] tabular-nums">
-                {ratingDraft}/100
+                {ratingDraft}/10
               </span>
             </div>
             <div className="flex items-center gap-3">
               <input
                 type="range"
                 min={1}
-                max={100}
+                max={10}
+                step={1}
                 value={ratingDraft}
                 onChange={(e) => setRatingDraft(Number.parseInt(e.target.value, 10))}
                 className="sino-range gold-range flex-1"
-                aria-label="تقييم العمل من 1 إلى 100"
+                aria-label="تقييم العمل من 1 إلى 10"
               />
               <button
                 type="button"

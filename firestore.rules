@@ -56,7 +56,7 @@ service cloud.firestore {
     function hasOnlyAllowedDramaFields(data) {
       return data.keys().hasOnly([
         'id', 'titleAr', 'titleEn', 'originalTitle', 'year', 'totalEpisodes',
-        'episodeDurationMinutes', 'sourceMaterial', 'season', 'releaseDay',
+        'mediaType', 'episodeDurationMinutes', 'sourceMaterial', 'season', 'releaseDay',
         'status', 'genres', 'platform', 'rating', 'arabRating',
         'likesCount', 'viewsCount', 'poster', 'backdrop', 'synopsis',
         'cast', 'relatedIds', 'featured', 'isShortDrama', 'introEndSeconds',
@@ -73,6 +73,7 @@ service cloud.firestore {
         && (!('originalTitle' in data) || (data.originalTitle is string && data.originalTitle.size() <= 200))
         && data.year is int && data.year >= 1950 && data.year <= 2100
         && data.totalEpisodes is int && data.totalEpisodes >= 0 && data.totalEpisodes <= 1000
+        && (!('mediaType' in data) || (data.mediaType is string && data.mediaType in ['series', 'movie']))
         && (!('episodeDurationMinutes' in data) || (data.episodeDurationMinutes is int && data.episodeDurationMinutes >= 1 && data.episodeDurationMinutes <= 600))
         && (!('sourceMaterial' in data) || (data.sourceMaterial is string && data.sourceMaterial.size() <= 80))
         && (!('season' in data) || (data.season is string && data.season in ['winter', 'spring', 'summer', 'fall']))

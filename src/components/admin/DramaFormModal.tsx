@@ -73,7 +73,9 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   const [totalEpisodes, setTotalEpisodes] = useState(initialDrama?.totalEpisodes ?? 24)
   const [status, setStatus] = useState<DramaStatus>(initialDrama?.status ?? 'ongoing')
   const [platform, setPlatform] = useState(initialDrama?.platform ?? 'iQIYI')
-  const [rating, setRating] = useState(initialDrama?.rating ?? 88)
+  const [rating, setRating] = useState(
+    initialDrama ? Math.round((initialDrama.rating > 10 ? initialDrama.rating / 10 : initialDrama.rating) * 10) / 10 : 8.8,
+  )
   const [introEndSeconds, setIntroEndSeconds] = useState(initialDrama?.introEndSeconds ?? 20)
   const [poster, setPoster] = useState(initialDrama?.poster ?? '/images/blue-moon.jpg')
   const [backdrop, setBackdrop] = useState(initialDrama?.backdrop ?? '/images/blue-moon.jpg')
@@ -124,7 +126,9 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
     if (details.poster) setPoster(details.poster)
     if (details.backdrop) setBackdrop(details.backdrop)
     if (details.synopsis) setSynopsis(details.synopsis)
-    if (details.rating > 0) setRating(details.rating)
+    if (details.rating > 0) {
+      setRating(Math.round((details.rating > 10 ? details.rating / 10 : details.rating) * 10) / 10)
+    }
     if (details.cast.length > 0) {
       setCastText(
         details.cast
@@ -440,7 +444,7 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
       totalEpisodes: Number(totalEpisodes) || episodes.length,
       status,
       platform,
-      rating: Math.min(100, Math.max(0, Number(rating) || 85)),
+      rating: Math.min(10, Math.max(0, Math.round((Number(rating) || 8.5) * 10) / 10)),
       likesCount: initialDrama?.likesCount ?? 0,
       viewsCount: initialDrama?.viewsCount ?? 0,
       poster: poster.trim() || '/images/blue-moon.jpg',
@@ -662,13 +666,14 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
             </label>
 
             <label className="space-y-1 text-xs">
-              <span className="font-bold text-[#d4d4e0]">التقييم (0 - 100)</span>
+              <span className="font-bold text-[#d4d4e0]">التقييم (0 - 10)</span>
               <input
                 type="number"
                 min={0}
-                max={100}
+                max={10}
+                step={0.1}
                 value={rating}
-                onChange={(e) => setRating(Number.parseInt(e.target.value, 10) || 0)}
+                onChange={(e) => setRating(Number.parseFloat(e.target.value) || 0)}
                 className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2.5 text-white focus:border-[#e50914] focus:outline-none"
               />
             </label>

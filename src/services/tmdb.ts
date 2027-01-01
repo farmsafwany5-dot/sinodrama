@@ -447,3 +447,105 @@ export async function searchTmdbSeries(
   })
   return { results, fromCache: false }
 }
+
+export interface TmdbPersonCreditItem {
+  id: number
+  title: string
+  year: string
+  poster: string
+  rating: number
+  character?: string
+}
+
+export interface TmdbPersonCredits {
+  profileUrl?: string
+  series: TmdbPersonCreditItem[]
+  movies: TmdbPersonCreditItem[]
+}
+
+/**
+ * Fetch an actor's TV series & movies filmography from TMDB (optional enrichment when API key is configured).
+ */
+export async function fetchTmdbPersonFilmography(
+  personName: string,
+  rawKey: string,
+): Promise<TmdbPersonCredits | null> {
+  const clean = personName.trim()
+  if (!clean || !rawKey.trim()) return null
+
+  const cacheKey = `tmdb_person_v1_${clean.toLowerCase()}`
+  const cached = await cacheDb.get<TmdbCacheEntry<TmdbPersonCredits>>(cacheKey)
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return cached.data
+  }
+
+  try {
+    const search = await tmdbFetch<{
+      results?: Array<{ id: number; name?: string; profile_path?: string | null }>
+    }>('/search/person', rawKey, { query: clean, language: 'en-US' })
+    const top = search.results?.[0]
+    if (!top) return null
+
+    const credits = await tmdbFetch<{
+      cast?: Array<{
+        id: number
+        media_type?: 'tv' | 'movie'
+        title?: string
+        name?: string
+        release_date?: string
+        first_air_date?: string
+        poster_path?: string | null
+        vote_average?: number
+        character?: string
+      }>
+    }>(`/person/${top.id}/combined_credits`, rawKey, { language: 'en-US' })
+
+    const rawCast = credits.cast ?? []
+    const seenTv = new Set<number>()
+    const seenMovie = new Set<number>()
+    const series: TmdbPersonCreditItem[] = []
+    const movies: TmdbPersonCreditItem[] = []
+
+    for (const item of rawCast) {
+      const title = (item.title || item.name || '').trim()
+      if (!title) continue
+      const year = (item.release_date || item.first_air_date || '').slice(0, 4)
+      const entry: TmdbPersonCreditItem = {
+        id: item.id,
+        title,
+        year,
+        poster: item.poster_path ? `${TMDB_IMG_POSTER}${item.poster_path}` : '',
+        rating: Math.round((item.vote_average || 0) * 10) / 10,
+        character: item.character?.trim() || undefined,
+      }
+      if (item.media_type === 'movie') {
+        if (!seenMovie.has(item.id)) {
+          seenMovie.add(item.id)
+          movies.push(entry)
+        }
+      } else if (item.media_type === 'tv') {
+        if (!seenTv.has(item.id)) {
+          seenTv.add(item.id)
+          series.push(entry)
+        }
+      }
+    }
+
+    series.sort((a, b) => (b.year || '0').localeCompare(a.year || '0'))
+    movies.sort((a, b) => (b.year || '0').localeCompare(a.year || '0'))
+
+    const result: TmdbPersonCredits = {
+      profileUrl: top.profile_path ? `${TMDB_IMG_POSTER}${top.profile_path}` : undefined,
+      series: series.slice(0, 18),
+      movies: movies.slice(0, 18),
+    }
+
+    await cacheDb.set<TmdbCacheEntry<TmdbPersonCredits>>(cacheKey, {
+      timestamp: Date.now(),
+      data: result,
+    })
+    return result
+  } catch {
+    return null
+  }
+}

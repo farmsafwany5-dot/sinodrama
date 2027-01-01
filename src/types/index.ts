@@ -23,11 +23,25 @@ export type PageRoute =
   | 'downloads'
   | 'recommendations'
   | 'schedule'
+  | 'characters'
+  | 'character'
 
 export interface CastMember {
   nameAr: string
   nameEn: string
   role?: string
+}
+
+export interface CharacterSummary {
+  id: string
+  nameAr: string
+  nameEn: string
+  role?: string
+  dramaIds: string[]
+  seriesIds: string[]
+  movieIds: string[]
+  baseLikes: number
+  samplePoster?: string
 }
 
 export interface VideoServer {
@@ -66,6 +80,7 @@ export interface Drama {
   originalTitle?: string
   year: number
   totalEpisodes: number
+  mediaType?: 'series' | 'movie'
   episodeDurationMinutes?: number
   sourceMaterial?: string
   season?: DramaSeason
@@ -73,8 +88,8 @@ export interface Drama {
   status: DramaStatus
   genres: string[]
   platform: string
-  rating: number // Global rating 0 - 100
-  arabRating?: number // Arab audience rating 0 - 100
+  rating: number // 0 - 10 (legacy 0 - 100 auto-normalized on display)
+  arabRating?: number
   likesCount: number
   viewsCount: number
   poster: string

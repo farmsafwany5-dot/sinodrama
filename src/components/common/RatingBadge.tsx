@@ -1,4 +1,5 @@
 import { Star } from 'lucide-react'
+import { formatRatingTen } from '../../utils/rating'
 
 interface RatingBadgeProps {
   rating: number
@@ -6,8 +7,11 @@ interface RatingBadgeProps {
   className?: string
 }
 
-export function RatingBadge({ rating, scale = '100', className = '' }: RatingBadgeProps) {
-  const label = scale === '10' ? (rating / 10).toFixed(1) : `${Math.round(rating)}`
+export function RatingBadge({ rating, scale = '10', className = '' }: RatingBadgeProps) {
+  const label =
+    scale === '10'
+      ? formatRatingTen(rating)
+      : `${Math.round(rating <= 10 ? rating * 10 : rating)}`
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-[#f5b301] backdrop-blur-md ${className}`}

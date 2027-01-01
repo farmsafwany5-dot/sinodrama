@@ -4,6 +4,7 @@ import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
 import { STATUS_LABELS, WEEK_DAYS } from '../types'
 import { getEpisodeDuration, getReleaseDay } from '../utils/dramaMeta'
+import { formatRatingTen } from '../utils/rating'
 
 export function SchedulePage() {
   const { dramas, openDrama } = useApp()
@@ -121,7 +122,7 @@ export function SchedulePage() {
                         <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[11px] font-bold">
                           <span className="inline-flex items-center gap-1 text-[#f5b301]">
                             <Star className="h-3 w-3 fill-[#f5b301]" />
-                            {drama.rating}
+                            {formatRatingTen(drama.rating)}/10
                           </span>
                           <span className="inline-flex items-center gap-1 text-[#a3a3b5]">
                             <Clock className="h-3 w-3" />
