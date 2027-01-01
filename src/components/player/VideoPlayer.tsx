@@ -28,6 +28,13 @@ import { useApp } from '../../context/AppContext'
 import { localVideoDb } from '../../services/storage'
 import { decodeSubtitleBuffer, loadSubtitleFromUrl, parseSubtitles } from '../../services/subtitleUtils'
 import type { SubtitleCue } from '../../services/subtitleUtils'
+import {
+  extractYoutubeId,
+  formatYoutubeError,
+  loadYouTubeIframeApi,
+  YT_PLAYER_STATE,
+} from '../../services/youtubeApi'
+import type { YTPlayerInstance } from '../../services/youtubeApi'
 import type { Drama, Episode, SubtitleTrack, VideoServer } from '../../types'
 
 interface VideoPlayerProps {
@@ -39,6 +46,19 @@ interface VideoPlayerProps {
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2]
 const SUB_COLORS = ['#ffffff', '#f5b301', '#7dd3fc', '#86efac']
+const YT_QUALITY_LABELS: Record<string, string> = {
+  highres: '4K+',
+  hd2160: '2160p',
+  hd1440: '1440p',
+  hd1080: '1080p',
+  hd720: '720p',
+  large: '480p',
+  medium: '360p',
+  small: '240p',
+  tiny: '144p',
+  auto: 'تلقائي',
+  default: 'تلقائي',
+}
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00'
@@ -50,29 +70,6 @@ function formatTime(seconds: number): string {
     return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
   }
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-}
-
-function extractYoutubeId(url: string): string | null {
-  const raw = (url || '').trim()
-  if (!raw) return null
-  const patterns = [
-    /(?:youtube\.com|youtube-nocookie\.com)\/embed\/([a-zA-Z0-9_-]{6,})/i,
-    /(?:youtube\.com|m\.youtube\.com)\/watch\?.*?[?&]?v=([a-zA-Z0-9_-]{6,})/i,
-    /youtu\.be\/([a-zA-Z0-9_-]{6,})/i,
-    /(?:youtube\.com|m\.youtube\.com)\/shorts\/([a-zA-Z0-9_-]{6,})/i,
-    /(?:youtube\.com|m\.youtube\.com)\/live\/([a-zA-Z0-9_-]{6,})/i,
-  ]
-  for (const re of patterns) {
-    const match = raw.match(re)
-    if (match?.[1]) return match[1]
-  }
-  return null
-}
-
-function toYoutubeEmbedUrl(url: string): string {
-  const videoId = extractYoutubeId(url)
-  if (!videoId) return url
-  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3`
 }
 
 export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoPlayerProps) {
@@ -87,20 +84,37 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const ytHostRef = useRef<HTMLDivElement>(null)
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null)
+  const ytReadyRef = useRef(false)
   const hlsRef = useRef<Hls | null>(null)
   const hideTimerRef = useRef<number | null>(null)
   const lastTapRef = useRef<{ time: number; side: 'left' | 'right' } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const resumedOnceRef = useRef<string | null>(null)
   const introSkippedRef = useRef<string | null>(null)
+  const watchProgressRef = useRef(watchProgress)
+  const settingsRef = useRef(settings)
+
+  useEffect(() => {
+    watchProgressRef.current = watchProgress
+  }, [watchProgress])
+
+  useEffect(() => {
+    settingsRef.current = settings
+  }, [settings])
 
   const servers: VideoServer[] = useMemo(() => episode.servers ?? [], [episode.servers])
   const [serverIndex, setServerIndex] = useState(0)
+  const [ytRetryKey, setYtRetryKey] = useState(0)
   const activeServer = servers[serverIndex] ?? servers[0]
+  const youtubeVideoId = useMemo(
+    () => (activeServer ? extractYoutubeId(activeServer.url) : null),
+    [activeServer],
+  )
   const isYoutubeServer =
-    Boolean(activeServer) &&
-    (activeServer.type === 'youtube' || Boolean(extractYoutubeId(activeServer.url)))
-  const isIframeMode = activeServer?.type === 'iframe' || isYoutubeServer
+    Boolean(activeServer) && (activeServer.type === 'youtube' || Boolean(youtubeVideoId))
+  const isExternalIframeMode = activeServer?.type === 'iframe' && !isYoutubeServer
 
   // Playback states
   const [playing, setPlaying] = useState(false)
@@ -118,9 +132,22 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const [hoverPercent, setHoverPercent] = useState(0)
   const [doubleTapFeedback, setDoubleTapFeedback] = useState<'left' | 'right' | null>(null)
 
-  // HLS quality selector
+  // HLS & YouTube quality selector
   const [hlsLevels, setHlsLevels] = useState<Array<{ index: number; label: string; height: number }>>([])
   const [selectedLevel, setSelectedLevel] = useState<number>(-1) // -1 = auto
+  const [ytQualities, setYtQualities] = useState<Array<{ id: string; label: string }>>([])
+  const [selectedYtQuality, setSelectedYtQuality] = useState<string>('default')
+
+  const volumeRef = useRef(volume)
+  const mutedRef = useRef(muted)
+  const playbackRateRef = useRef(playbackRate)
+  const handleEndedRef = useRef<() => void>(() => {})
+
+  useEffect(() => {
+    volumeRef.current = volume
+    mutedRef.current = muted
+    playbackRateRef.current = playbackRate
+  }, [muted, playbackRate, volume])
 
   // Menus
   const [openMenu, setOpenMenu] = useState<'none' | 'settings' | 'subtitles'>('none')
@@ -142,7 +169,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
   const introEndSeconds = episode.introEndSeconds ?? drama.introEndSeconds ?? 0
   const showSkipIntro =
-    !isIframeMode &&
+    !isExternalIframeMode &&
     introEndSeconds > 5 &&
     currentTime >= 1 &&
     currentTime < introEndSeconds &&
@@ -195,10 +222,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     }
   }, [activeTrackId, customTracks, episodeTracks, notify])
 
-  // Attach video source (HLS / MP4 / WebM)
+  // Attach HTML5 / HLS / local video source (skipped for YouTube API & external iframe servers)
   useEffect(() => {
-    if (isIframeMode || !activeServer) {
-      setLoading(false)
+    if (isExternalIframeMode || isYoutubeServer || !activeServer) {
+      if (isExternalIframeMode) setLoading(false)
       return
     }
     const video = videoRef.current
@@ -268,7 +295,6 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
           .sort((a, b) => b.height - a.height)
         setHlsLevels(levels)
 
-        // Apply preferred default quality if available
         if (settings.defaultQuality !== 'auto' && levels.length > 0) {
           const wanted = Number.parseInt(settings.defaultQuality, 10)
           const match = levels.find((l) => l.height === wanted)
@@ -305,14 +331,216 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeServer?.id, activeServer?.url, isIframeMode])
+  }, [activeServer?.id, activeServer?.url, isExternalIframeMode, isYoutubeServer])
 
-  // Keep playbackRate synced
+  // Keep playbackRate synced for both HTML5 video and YouTube Player API
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRate
     }
+    if (ytReadyRef.current && ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.setPlaybackRate(playbackRate)
+      } catch {
+        // Ignore if rate is unsupported on the current YouTube video
+      }
+    }
   }, [playbackRate])
+
+  // Initialize YouTube IFrame Player API when a YouTube server is active
+  useEffect(() => {
+    if (!isYoutubeServer) {
+      ytReadyRef.current = false
+      setYtQualities([])
+      return
+    }
+
+    if (!youtubeVideoId) {
+      ytReadyRef.current = false
+      setLoading(false)
+      setPlaying(false)
+      setErrorMsg('رابط فيديو YouTube غير صالح. تأكد من الرابط أو جرّب سيرفراً بديلاً.')
+      return
+    }
+
+    let cancelled = false
+    ytReadyRef.current = false
+    setLoading(true)
+    setErrorMsg(null)
+    setPlaying(false)
+    setCurrentTime(0)
+    setDuration(0)
+    setBufferedEnd(0)
+    setHlsLevels([])
+    setYtQualities([])
+    setSelectedYtQuality('default')
+
+    const syncYtQualities = (player: YTPlayerInstance) => {
+      try {
+        const levels = player.getAvailableQualityLevels?.() ?? []
+        const mapped = levels
+          .filter((lvl) => lvl && lvl !== 'unknown')
+          .map((id) => ({
+            id,
+            label: YT_QUALITY_LABELS[id] ?? id,
+          }))
+        if (mapped.length > 0 && !cancelled) {
+          setYtQualities(mapped)
+        }
+      } catch {
+        // Ignore if YouTube doesn't expose quality levels on this video
+      }
+    }
+
+    const hostEl = ytHostRef.current
+
+    loadYouTubeIframeApi()
+      .then((YT) => {
+        if (cancelled) return
+        if (!hostEl) return
+
+        // Create a fresh child element so YouTube's iframe replacement never collides with React DOM
+        hostEl.innerHTML = ''
+        const mountEl = document.createElement('div')
+        mountEl.style.width = '100%'
+        mountEl.style.height = '100%'
+        hostEl.appendChild(mountEl)
+
+        const player = new YT.Player(mountEl, {
+          videoId: youtubeVideoId,
+          host: 'https://www.youtube-nocookie.com',
+          width: '100%',
+          height: '100%',
+          playerVars: {
+            autoplay: 0,
+            controls: 0,
+            disablekb: 1,
+            fs: 0,
+            rel: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            iv_load_policy: 3,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: (event) => {
+              if (cancelled) return
+              ytReadyRef.current = true
+              const target = event.target
+              try {
+                target.setVolume(Math.round(volumeRef.current * 100))
+                if (mutedRef.current || volumeRef.current === 0) {
+                  target.mute()
+                } else {
+                  target.unMute()
+                }
+                target.setPlaybackRate(playbackRateRef.current)
+              } catch {
+                // Ignore unsupported initial setters
+              }
+
+              const dur = target.getDuration?.() || 0
+              if (dur > 0) setDuration(dur)
+              syncYtQualities(target)
+
+              const saved = watchProgressRef.current[drama.id]
+              if (
+                saved &&
+                saved.episodeId === episode.id &&
+                saved.currentTime > 5 &&
+                (dur <= 0 || saved.currentTime < dur - 10) &&
+                resumedOnceRef.current !== episode.id
+              ) {
+                resumedOnceRef.current = episode.id
+                target.seekTo(saved.currentTime, true)
+                setCurrentTime(saved.currentTime)
+                notify('info', `تم استئناف المشاهدة من ${formatTime(saved.currentTime)}`)
+              }
+
+              setLoading(false)
+            },
+            onStateChange: (event) => {
+              if (cancelled) return
+              const target = event.target
+              const state = event.data
+
+              if (state === YT_PLAYER_STATE.PLAYING) {
+                setPlaying(true)
+                setLoading(false)
+                setErrorMsg(null)
+                const dur = target.getDuration?.() || 0
+                if (dur > 0) setDuration(dur)
+                syncYtQualities(target)
+              } else if (state === YT_PLAYER_STATE.PAUSED) {
+                setPlaying(false)
+                const nowTime = target.getCurrentTime?.() || 0
+                const dur = target.getDuration?.() || 0
+                if (dur > 0 && nowTime > 2) {
+                  saveEpisodeProgress({
+                    dramaId: drama.id,
+                    episodeId: episode.id,
+                    episodeNumber: episode.number,
+                    currentTime: nowTime,
+                    duration: dur,
+                  })
+                }
+              } else if (state === YT_PLAYER_STATE.BUFFERING) {
+                setLoading(true)
+              } else if (state === YT_PLAYER_STATE.ENDED) {
+                handleEndedRef.current()
+              } else if (state === YT_PLAYER_STATE.CUED) {
+                setLoading(false)
+              }
+            },
+            onError: (event) => {
+              if (cancelled) return
+              setLoading(false)
+              setPlaying(false)
+              setErrorMsg(formatYoutubeError(event.data))
+            },
+          },
+        })
+
+        ytPlayerRef.current = player
+      })
+      .catch((err) => {
+        if (cancelled) return
+        ytReadyRef.current = false
+        setLoading(false)
+        setPlaying(false)
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'تعذر تحميل مشغل YouTube API. جرّب إعادة المحاولة أو السيرفر التالي.',
+        )
+      })
+
+    return () => {
+      cancelled = true
+      ytReadyRef.current = false
+      const player = ytPlayerRef.current
+      ytPlayerRef.current = null
+      if (player) {
+        try {
+          player.destroy()
+        } catch {
+          // Ignore teardown errors if iframe was already detached
+        }
+      }
+      if (hostEl) {
+        hostEl.innerHTML = ''
+      }
+    }
+  }, [
+    drama.id,
+    episode.id,
+    episode.number,
+    isYoutubeServer,
+    notify,
+    saveEpisodeProgress,
+    youtubeVideoId,
+    ytRetryKey,
+  ])
 
   // Resume saved progress once metadata is loaded
   const handleLoadedMetadata = () => {
@@ -338,6 +566,53 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
   // Save progress periodically
   const lastSaveRef = useRef(0)
+
+  // Poll YouTube IFrame Player API every 250ms while playing to drive timeline, subtitles & progress
+  useEffect(() => {
+    if (!isYoutubeServer || !playing) return
+
+    const timer = window.setInterval(() => {
+      const player = ytPlayerRef.current
+      if (!ytReadyRef.current || !player) return
+
+      const nowTime = player.getCurrentTime?.() ?? 0
+      const dur = player.getDuration?.() ?? 0
+      const loadedFraction = player.getVideoLoadedFraction?.() ?? 0
+
+      if (Number.isFinite(nowTime)) setCurrentTime(nowTime)
+      if (dur > 0) {
+        setDuration(dur)
+        setBufferedEnd(Math.min(dur, loadedFraction * dur))
+      }
+
+      if (
+        settingsRef.current.skipIntroAuto &&
+        introEndSeconds > 5 &&
+        nowTime > 0.5 &&
+        nowTime < introEndSeconds - 1 &&
+        introSkippedRef.current !== episode.id
+      ) {
+        introSkippedRef.current = episode.id
+        player.seekTo(introEndSeconds, true)
+        setCurrentTime(introEndSeconds)
+        notify('info', 'تم تخطي المقدمة تلقائياً')
+      }
+
+      if (dur > 0 && nowTime > 2 && Date.now() - lastSaveRef.current > 4000) {
+        lastSaveRef.current = Date.now()
+        saveEpisodeProgress({
+          dramaId: drama.id,
+          episodeId: episode.id,
+          episodeNumber: episode.number,
+          currentTime: nowTime,
+          duration: dur,
+        })
+      }
+    }, 250)
+
+    return () => window.clearInterval(timer)
+  }, [drama.id, episode.id, episode.number, introEndSeconds, isYoutubeServer, notify, playing, saveEpisodeProgress])
+
   const handleTimeUpdate = () => {
     const video = videoRef.current
     if (!video) return
@@ -376,21 +651,31 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   }
 
   // Handle episode ended -> auto next countdown
-  const handleEnded = () => {
+  const handleEnded = useCallback(() => {
     setPlaying(false)
-    if (duration > 0) {
+    const effectiveDuration =
+      duration > 0
+        ? duration
+        : isYoutubeServer && ytReadyRef.current
+          ? ytPlayerRef.current?.getDuration?.() || 0
+          : 0
+    if (effectiveDuration > 0) {
       saveEpisodeProgress({
         dramaId: drama.id,
         episodeId: episode.id,
         episodeNumber: episode.number,
-        currentTime: duration,
-        duration,
+        currentTime: effectiveDuration,
+        duration: effectiveDuration,
       })
     }
     if (nextEpisode && settings.autoPlayNext) {
       setNextCountdown(5)
     }
-  }
+  }, [drama.id, duration, episode.id, episode.number, isYoutubeServer, nextEpisode, saveEpisodeProgress, settings.autoPlayNext])
+
+  useEffect(() => {
+    handleEndedRef.current = handleEnded
+  }, [handleEnded])
 
   useEffect(() => {
     if (nextCountdown === null) return
@@ -414,9 +699,41 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     }, 3200)
   }, [openMenu, playing])
 
+  const seekToTime = useCallback(
+    (targetSeconds: number) => {
+      const clamped = Math.max(0, duration > 0 ? Math.min(duration, targetSeconds) : targetSeconds)
+      if (isYoutubeServer) {
+        if (!ytReadyRef.current || !ytPlayerRef.current) return
+        ytPlayerRef.current.seekTo(clamped, true)
+        setCurrentTime(clamped)
+        wakeControls()
+        return
+      }
+      const video = videoRef.current
+      if (!video) return
+      video.currentTime = clamped
+      setCurrentTime(clamped)
+      wakeControls()
+    },
+    [duration, isYoutubeServer, wakeControls],
+  )
+
   const togglePlay = useCallback(() => {
+    if (isExternalIframeMode) return
+    if (isYoutubeServer) {
+      const player = ytPlayerRef.current
+      if (!ytReadyRef.current || !player) return
+      const state = player.getPlayerState?.()
+      if (state === YT_PLAYER_STATE.PLAYING || state === YT_PLAYER_STATE.BUFFERING) {
+        player.pauseVideo()
+      } else {
+        player.playVideo()
+      }
+      wakeControls()
+      return
+    }
     const video = videoRef.current
-    if (!video || isIframeMode) return
+    if (!video) return
     if (video.paused) {
       video.play().catch(() => {
         setErrorMsg('اضغط زر التشغيل لبدء العرض أو بدّل السيرفر.')
@@ -425,10 +742,21 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       video.pause()
     }
     wakeControls()
-  }, [isIframeMode, wakeControls])
+  }, [isExternalIframeMode, isYoutubeServer, wakeControls])
 
   const seekBy = useCallback(
     (delta: number) => {
+      if (isYoutubeServer) {
+        const player = ytPlayerRef.current
+        if (!ytReadyRef.current || !player) return
+        const base = player.getCurrentTime?.() ?? currentTime
+        const dur = player.getDuration?.() || duration
+        const next = Math.max(0, dur > 0 ? Math.min(dur, base + delta) : base + delta)
+        player.seekTo(next, true)
+        setCurrentTime(next)
+        wakeControls()
+        return
+      }
       const video = videoRef.current
       if (!video || !duration) return
       const next = Math.min(duration, Math.max(0, video.currentTime + delta))
@@ -436,24 +764,42 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       setCurrentTime(next)
       wakeControls()
     },
-    [duration, wakeControls],
+    [currentTime, duration, isYoutubeServer, wakeControls],
   )
 
   const toggleMute = useCallback(() => {
+    const nextMuted = !muted
+    if (isYoutubeServer) {
+      const player = ytPlayerRef.current
+      if (ytReadyRef.current && player) {
+        if (nextMuted) player.mute()
+        else player.unMute()
+      }
+      setMuted(nextMuted)
+      return
+    }
     const video = videoRef.current
     if (!video) return
-    const nextMuted = !muted
     video.muted = nextMuted
     setMuted(nextMuted)
-  }, [muted])
+  }, [isYoutubeServer, muted])
 
   const handleVolumeChange = (val: number) => {
+    setVolume(val)
+    setMuted(val === 0)
+    if (isYoutubeServer) {
+      const player = ytPlayerRef.current
+      if (ytReadyRef.current && player) {
+        player.setVolume(Math.round(val * 100))
+        if (val === 0) player.mute()
+        else player.unMute()
+      }
+      return
+    }
     const video = videoRef.current
     if (!video) return
     video.volume = val
     video.muted = val === 0
-    setVolume(val)
-    setMuted(val === 0)
   }
 
   const toggleFullscreen = useCallback(async () => {
@@ -477,6 +823,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   }, [])
 
   const togglePiP = async () => {
+    if (isYoutubeServer) {
+      notify('info', 'وضع صورة داخل صورة (PiP) غير متاح لمشغل YouTube المدمج')
+      return
+    }
     const video = videoRef.current
     if (!video) return
     try {
@@ -498,6 +848,18 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       hlsRef.current.currentLevel = levelIndex
     }
     notify('info', levelIndex === -1 ? 'الجودة: تلقائي' : 'تم تغيير جودة البث')
+  }
+
+  const handleSelectYtQuality = (qualityId: string) => {
+    setSelectedYtQuality(qualityId)
+    if (ytReadyRef.current && ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.setPlaybackQuality(qualityId)
+      } catch {
+        // Ignore if YT prevents manual quality lock
+      }
+    }
+    notify('info', `جودة YouTube: ${YT_QUALITY_LABELS[qualityId] ?? qualityId}`)
   }
 
   // Handle local SRT/VTT subtitle file upload
@@ -536,7 +898,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
   // Double-tap left/right gesture handling
   const handleSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (isIframeMode) return
+    if (isExternalIframeMode) return
     const rect = e.currentTarget.getBoundingClientRect()
     const xRatio = (e.clientX - rect.left) / rect.width
     const side: 'left' | 'right' = xRatio < 0.5 ? 'left' : 'right'
@@ -610,6 +972,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               onClick={() => {
                 setServerIndex(idx)
                 setErrorMsg(null)
+                setPlaying(false)
+                setCurrentTime(0)
+                setDuration(0)
+                setBufferedEnd(0)
               }}
               className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                 idx === serverIndex
@@ -642,7 +1008,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
           isFullscreen ? 'flex h-screen flex-col justify-center rounded-none bg-black' : ''
         }`}
       >
-        {isIframeMode && activeServer ? (
+        {isExternalIframeMode && activeServer ? (
           <div className={`w-full ${isFullscreen ? 'h-full' : ''}`}>
             <div className="flex items-center justify-between border-b border-white/8 bg-[#12121a] px-4 py-2 text-xs">
               <div className="flex min-w-0 items-center gap-2">
@@ -652,24 +1018,15 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 </span>
               </div>
               <span className="shrink-0 rounded-full bg-white/8 px-2.5 py-0.5 text-[10px] font-bold text-[#f5b301]">
-                {isYoutubeServer ? 'وضع التضمين النظيف' : 'سيرفر خارجي'}
+                سيرفر خارجي
               </span>
             </div>
             <div className="relative aspect-video w-full overflow-hidden bg-black">
               <iframe
                 title={`${drama.titleAr} - ${episode.titleAr}`}
-                src={
-                  isYoutubeServer
-                    ? toYoutubeEmbedUrl(activeServer.url)
-                    : activeServer.url
-                }
+                src={activeServer.url}
                 className="h-full w-full border-0"
                 referrerPolicy="strict-origin-when-cross-origin"
-                sandbox={
-                  isYoutubeServer
-                    ? 'allow-scripts allow-same-origin allow-presentation allow-encrypted-media'
-                    : undefined
-                }
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                 allowFullScreen
               />
@@ -677,34 +1034,41 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
           </div>
         ) : (
           <div className={`relative w-full overflow-hidden bg-black ${isFullscreen ? 'h-screen' : 'aspect-video'}`}>
-            <video
-              ref={videoRef}
-              playsInline
-              crossOrigin="anonymous"
-              onLoadedMetadata={handleLoadedMetadata}
-              onTimeUpdate={handleTimeUpdate}
-              onPlay={() => setPlaying(true)}
-              onPause={() => {
-                setPlaying(false)
-                if (duration > 0 && currentTime > 2) {
-                  saveEpisodeProgress({
-                    dramaId: drama.id,
-                    episodeId: episode.id,
-                    episodeNumber: episode.number,
-                    currentTime,
-                    duration,
-                  })
-                }
-              }}
-              onWaiting={() => setLoading(true)}
-              onCanPlay={() => setLoading(false)}
-              onEnded={handleEnded}
-              onError={() => {
-                setLoading(false)
-                setErrorMsg('تعذر تحميل الفيديو من هذا السيرفر. يرجى تجربة سيرفر آخر.')
-              }}
-              className="h-full w-full bg-black object-contain"
-            />
+            {isYoutubeServer ? (
+              <div
+                ref={ytHostRef}
+                className="pointer-events-none h-full w-full bg-black [&_iframe]:pointer-events-none [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
+              />
+            ) : (
+              <video
+                ref={videoRef}
+                playsInline
+                crossOrigin="anonymous"
+                onLoadedMetadata={handleLoadedMetadata}
+                onTimeUpdate={handleTimeUpdate}
+                onPlay={() => setPlaying(true)}
+                onPause={() => {
+                  setPlaying(false)
+                  if (duration > 0 && currentTime > 2) {
+                    saveEpisodeProgress({
+                      dramaId: drama.id,
+                      episodeId: episode.id,
+                      episodeNumber: episode.number,
+                      currentTime,
+                      duration,
+                    })
+                  }
+                }}
+                onWaiting={() => setLoading(true)}
+                onCanPlay={() => setLoading(false)}
+                onEnded={handleEnded}
+                onError={() => {
+                  setLoading(false)
+                  setErrorMsg('تعذر تحميل الفيديو من هذا السيرفر. يرجى تجربة سيرفر آخر.')
+                }}
+                className="h-full w-full bg-black object-contain"
+              />
+            )}
 
             {/* Click / double-tap interaction layer */}
             <div
@@ -788,12 +1152,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   initial={{ opacity: 0, x: -16 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -16 }}
-                  onClick={() => {
-                    if (videoRef.current) {
-                      videoRef.current.currentTime = introEndSeconds
-                      setCurrentTime(introEndSeconds)
-                    }
-                  }}
+                  onClick={() => seekToTime(introEndSeconds)}
                   className="absolute bottom-24 left-4 z-30 flex items-center gap-2 rounded-xl border border-white/25 bg-black/75 px-4 py-2 text-xs font-extrabold text-white shadow-xl backdrop-blur-md transition hover:border-[#f5b301] hover:bg-[#e50914]"
                 >
                   <FastForward className="h-4 w-4 text-[#f5b301]" />
@@ -867,7 +1226,11 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                     type="button"
                     onClick={() => {
                       setErrorMsg(null)
-                      videoRef.current?.load()
+                      if (isYoutubeServer) {
+                        setYtRetryKey((k) => k + 1)
+                      } else {
+                        videoRef.current?.load()
+                      }
                     }}
                     className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20"
                   >
@@ -880,7 +1243,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
             {/* Top info bar */}
             <div
-              className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent px-4 py-3 transition-opacity duration-300 ${
+              className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/95 via-black/70 to-transparent px-4 py-3 pb-7 transition-opacity duration-300 ${
                 controlsVisible ? 'opacity-100' : 'opacity-0'
               }`}
             >
@@ -888,14 +1251,16 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 <p className="text-xs font-bold text-[#f5b301]">{drama.titleAr}</p>
                 <p className="text-sm font-extrabold text-white">{episode.titleAr}</p>
               </div>
-              <span className="rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-bold text-white/90 backdrop-blur-md">
-                {activeServer?.quality || activeServer?.type.toUpperCase()}
+              <span className="rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-bold text-white/95 ring-1 ring-white/15 backdrop-blur-md">
+                {isYoutubeServer
+                  ? `YouTube API${activeServer?.quality ? ` · ${activeServer.quality}` : ''}`
+                  : activeServer?.quality || activeServer?.type.toUpperCase()}
               </span>
             </div>
 
             {/* Bottom controls overlay */}
             <div
-              className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pb-3 pt-10 transition-opacity duration-300 sm:px-4 ${
+              className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black via-black/85 to-transparent px-3 pb-3 pt-12 transition-opacity duration-300 sm:px-4 ${
                 controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
               }`}
             >
@@ -911,11 +1276,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 }}
                 onMouseLeave={() => setHoverTime(null)}
                 onClick={(e) => {
-                  if (!duration || !videoRef.current) return
+                  if (!duration) return
                   const rect = e.currentTarget.getBoundingClientRect()
                   const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
-                  videoRef.current.currentTime = pct * duration
-                  setCurrentTime(pct * duration)
+                  seekToTime(pct * duration)
                 }}
               >
                 {hoverTime !== null && (
@@ -1038,15 +1402,17 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                     <Settings2 className="h-4 w-4" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={togglePiP}
-                    className="hidden h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 sm:flex"
-                    aria-label="وضع صورة داخل صورة"
-                    title="صورة داخل صورة (PiP)"
-                  >
-                    <PictureInPicture2 className="h-4 w-4" />
-                  </button>
+                  {!isYoutubeServer && (
+                    <button
+                      type="button"
+                      onClick={togglePiP}
+                      className="hidden h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 sm:flex"
+                      aria-label="وضع صورة داخل صورة"
+                      title="صورة داخل صورة (PiP)"
+                    >
+                      <PictureInPicture2 className="h-4 w-4" />
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1242,9 +1608,28 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                             </button>
                           ))}
                         </div>
+                      ) : ytQualities.length > 0 ? (
+                        <div className="mb-3 flex flex-wrap gap-1.5">
+                          {ytQualities.map((q) => (
+                            <button
+                              key={q.id}
+                              type="button"
+                              onClick={() => handleSelectYtQuality(q.id)}
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                                selectedYtQuality === q.id
+                                  ? 'bg-[#f5b301] text-[#0b0b0f]'
+                                  : 'bg-white/6 text-[#a3a3b5] hover:bg-white/12'
+                              }`}
+                            >
+                              {q.label}
+                            </button>
+                          ))}
+                        </div>
                       ) : (
                         <p className="mb-3 text-[11px] text-[#a3a3b5]">
-                          {activeServer?.quality || 'جودة أصلية مباشرة'}
+                          {isYoutubeServer
+                            ? 'تلقائية عبر YouTube Player API'
+                            : activeServer?.quality || 'جودة أصلية مباشرة'}
                         </p>
                       )}
 
