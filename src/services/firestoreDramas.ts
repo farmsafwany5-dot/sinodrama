@@ -9,9 +9,15 @@ import {
 } from 'firebase/firestore'
 import type { Unsubscribe } from 'firebase/firestore'
 import type { Drama } from '../types'
-import { db, logFirestoreError, OperationType } from './firebase'
+import { auth, db, logFirestoreError, OperationType } from './firebase'
 
 export const DRAMAS_COLLECTION = 'dramas'
+
+function assertAdminAuthenticated(): void {
+  if (!auth.currentUser) {
+    throw new Error('يجب تسجيل دخول الأدمن عبر Firebase Auth قبل تعديل أو حذف المسلسلات في Firestore.')
+  }
+}
 
 const OPTIONAL_DRAMA_FIELDS = new Set(['originalTitle', 'featured', 'isShortDrama', 'updatedAt'])
 
@@ -139,6 +145,7 @@ export async function fetchDramasFromFirestore(): Promise<Drama[]> {
  * Create or overwrite a single drama document in Firestore.
  */
 export async function saveDramaToFirestore(drama: Drama): Promise<void> {
+  assertAdminAuthenticated()
   const path = `${DRAMAS_COLLECTION}/${drama.id}`
   try {
     const payload = buildDramaPayload(drama, new Date().toISOString())
@@ -153,6 +160,7 @@ export async function saveDramaToFirestore(drama: Drama): Promise<void> {
  * Delete a single drama document from Firestore.
  */
 export async function deleteDramaFromFirestore(dramaId: string): Promise<void> {
+  assertAdminAuthenticated()
   const path = `${DRAMAS_COLLECTION}/${dramaId}`
   try {
     await deleteDoc(doc(db, DRAMAS_COLLECTION, dramaId))
@@ -167,6 +175,7 @@ export async function deleteDramaFromFirestore(dramaId: string): Promise<void> {
  * Splits safely into chunks of 400 to respect Firestore's 500-op batch limit.
  */
 export async function batchSaveDramasToFirestore(dramas: Drama[]): Promise<void> {
+  assertAdminAuthenticated()
   if (dramas.length === 0) return
   try {
     const CHUNK_SIZE = 400

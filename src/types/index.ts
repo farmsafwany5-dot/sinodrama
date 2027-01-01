@@ -126,6 +126,16 @@ export interface AppDataBackup {
   settings: AppSettings
 }
 
+export interface PersonalDataBackup {
+  type: 'personal'
+  version: number
+  exportedAt: string
+  userStates: Record<string, UserDramaState>
+  watchProgress: Record<string, WatchProgress>
+  comments: UserComment[]
+  preferences: Omit<AppSettings, 'tmdbApiKey'>
+}
+
 export interface ToastMessage {
   id: string
   type: 'success' | 'error' | 'info' | 'warning'

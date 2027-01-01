@@ -28,14 +28,17 @@ rules_version = '2';
 //
 // Access Matrix:
 //   Collection: dramas
-//     - get, list: public (shared catalog read; per-user favorites/settings live in localStorage)
-//     - create, update, delete: verified admin only (requires Firebase Auth Google Sign-In)
+//     - get, list: public (shared catalog read for all visitors without login)
+//     - create, update, delete: verified admin only (Firebase Auth Email/Password)
 //
-// IMPORTANT NOTE:
-//   These hardened rules have NOT been deployed automatically because the app does not yet
-//   wire Firebase Auth (Google Sign-In) for admin actions. Before deploying these rules to
-//   `sino-drama`, enable Google Sign-In in Firebase Auth and wire admin sign-in in the app.
-//   For strict production scale, also consider moving `episodes` into a subcollection
+// SETUP NOTE:
+//   The app now wires Firebase Auth (Email/Password) for admin sign-in (`signInWithEmailAndPassword`)
+//   and sign-out (`signOut`), and keeps `dramas` read access public for all visitors.
+//   Before deploying these rules to `sino-drama`:
+//   1. Enable Email/Password in Firebase Console > Authentication > Sign-in method.
+//   2. Create your admin user (`farmsafwany5@gmail.com`, or replace the email below) and ensure
+//      the email is verified (`email_verified == true`), and disable public sign-up if unused.
+//   For large-scale production, consider moving `episodes` into a subcollection
 //   `/dramas/{dramaId}/episodes/{episodeId}` so every nested field is validated individually.
 
 service cloud.firestore {

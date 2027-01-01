@@ -1,4 +1,4 @@
-import type { AppDataBackup, Drama } from '../types'
+import type { AppDataBackup, Drama, PersonalDataBackup } from '../types'
 
 function triggerDownload(content: string, filename: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType })
@@ -16,6 +16,66 @@ export function exportAsJson(backup: AppDataBackup) {
   const dateStamp = new Date().toISOString().slice(0, 10)
   const json = JSON.stringify(backup, null, 2)
   triggerDownload(json, `sinodrama-backup-${dateStamp}.json`, 'application/json;charset=utf-8')
+}
+
+export function exportPersonalAsJson(backup: PersonalDataBackup) {
+  const dateStamp = new Date().toISOString().slice(0, 10)
+  const json = JSON.stringify(backup, null, 2)
+  triggerDownload(
+    json,
+    `sinodrama-my-library-${dateStamp}.json`,
+    'application/json;charset=utf-8',
+  )
+}
+
+export function parseImportedPersonalJson(text: string): PersonalDataBackup {
+  let parsed: Record<string, unknown>
+  try {
+    parsed = JSON.parse(text.replace(/^\uFEFF/, '')) as Record<string, unknown>
+  } catch {
+    throw new Error('تعذر قراءة الملف: تأكد أنه ملف JSON صالح وغير تالف.')
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('صيغة الملف غير صحيحة.')
+  }
+  const rawPrefs =
+    parsed.preferences && typeof parsed.preferences === 'object'
+      ? (parsed.preferences as Record<string, unknown>)
+      : parsed.settings && typeof parsed.settings === 'object'
+        ? (parsed.settings as Record<string, unknown>)
+        : {}
+
+  const hasAnySection =
+    (parsed.userStates && typeof parsed.userStates === 'object') ||
+    (parsed.watchProgress && typeof parsed.watchProgress === 'object') ||
+    Array.isArray(parsed.comments) ||
+    Object.keys(rawPrefs).length > 0
+
+  if (!hasAnySection) {
+    throw new Error('هذا الملف لا يحتوي على بيانات مفضلة أو سجل مشاهدة شخصي.')
+  }
+
+  const cleanPrefs = { ...rawPrefs }
+  delete cleanPrefs.tmdbApiKey
+
+  return {
+    type: 'personal',
+    version: typeof parsed.version === 'number' ? parsed.version : 1,
+    exportedAt:
+      typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
+    userStates:
+      parsed.userStates && typeof parsed.userStates === 'object'
+        ? (parsed.userStates as PersonalDataBackup['userStates'])
+        : {},
+    watchProgress:
+      parsed.watchProgress && typeof parsed.watchProgress === 'object'
+        ? (parsed.watchProgress as PersonalDataBackup['watchProgress'])
+        : {},
+    comments: Array.isArray(parsed.comments)
+      ? (parsed.comments as PersonalDataBackup['comments'])
+      : [],
+    preferences: cleanPrefs as PersonalDataBackup['preferences'],
+  }
 }
 
 function escapeCsvCell(value: string | number | boolean | undefined): string {

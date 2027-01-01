@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase/app'
+import { getAuth } from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
 
 /**
  * Firebase configuration for the SinoDrama project (`sino-drama`).
  * Firestore is used for syncing the shared dramas & episodes catalog across devices,
+ * Firebase Auth (Email/Password) secures admin write/delete operations,
  * while per-user player settings, favorites, watch progress, and ratings remain in localStorage.
  */
 export const firebaseConfig = {
@@ -16,7 +18,33 @@ export const firebaseConfig = {
 } as const
 
 export const app = initializeApp(firebaseConfig)
+export const auth = getAuth(app)
 export const db = getFirestore(app)
+
+export function formatFirebaseAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : ''
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'صيغة البريد الإلكتروني غير صحيحة.'
+    case 'auth/invalid-credential':
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
+    case 'auth/user-disabled':
+      return 'تم تعطيل حساب الأدمن هذا في Firebase Console.'
+    case 'auth/too-many-requests':
+      return 'محاولات دخول كثيرة جداً. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.'
+    case 'auth/network-request-failed':
+      return 'تعذر الاتصال بالشبكة. تحقق من اتصال الإنترنت وحاول مجدداً.'
+    case 'auth/operation-not-allowed':
+      return 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل بعد في Firebase Authentication لمشروع sino-drama.'
+    default:
+      return error instanceof Error ? error.message : 'تعذر تسجيل الدخول. حاول مرة أخرى.'
+  }
+}
 
 export const OperationType = {
   CREATE: 'create',

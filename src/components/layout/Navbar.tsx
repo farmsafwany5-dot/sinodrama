@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bookmark, Compass, Home, Search, Settings, Trophy, X } from 'lucide-react'
+import { ADMIN_TAP_COUNT, ADMIN_TAP_WINDOW_MS } from '../../config/admin'
 import { useApp } from '../../context/AppContext'
 import type { PageRoute } from '../../types'
+import { AdminAuthModal } from '../admin/AdminAuthModal'
 
 const DESKTOP_LINKS: Array<{ route: PageRoute; label: string; icon: typeof Home }> = [
   { route: 'home', label: 'الرئيسية', icon: Home },
@@ -12,10 +14,13 @@ const DESKTOP_LINKS: Array<{ route: PageRoute; label: string; icon: typeof Home 
 ]
 
 export function Navbar() {
-  const { nav, navigate, addSearchHistory } = useApp()
+  const { nav, navigate, addSearchHistory, adminMode, signInAdmin, notify } = useApp()
   const [scrolled, setScrolled] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [quickQuery, setQuickQuery] = useState('')
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const tapCountRef = useRef(0)
+  const lastTapRef = useRef(0)
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 36)
@@ -23,6 +28,29 @@ export function Navbar() {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
+
+  const handleLogoClick = () => {
+    const now = Date.now()
+    if (now - lastTapRef.current > ADMIN_TAP_WINDOW_MS) {
+      tapCountRef.current = 1
+    } else {
+      tapCountRef.current += 1
+    }
+    lastTapRef.current = now
+
+    if (tapCountRef.current >= ADMIN_TAP_COUNT) {
+      tapCountRef.current = 0
+      if (adminMode) {
+        notify('info', 'وضع الأدمن مفعّل بالفعل')
+        navigate({ route: 'settings' })
+      } else {
+        setAuthModalOpen(true)
+      }
+      return
+    }
+
+    navigate({ route: 'home' })
+  }
 
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault()
@@ -33,32 +61,33 @@ export function Navbar() {
   }
 
   return (
-    <header
-      className={`fixed inset-x-0 top-0 z-50 pt-safe transition-all duration-300 ${
-        scrolled || searchOpen
-          ? 'glass-panel border-b border-white/8 shadow-xl shadow-black/40'
-          : 'bg-gradient-to-b from-[#0b0b0f]/90 via-[#0b0b0f]/45 to-transparent'
-      }`}
-    >
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
-        {/* Brand Logo */}
-        <button
-          type="button"
-          onClick={() => navigate({ route: 'home' })}
-          className={`group flex shrink-0 items-center gap-2 text-right ${searchOpen ? 'hidden sm:flex' : 'flex'}`}
-        >
-          <img
-            src="/icon.png"
-            alt="شعار سينو دراما"
-            className="h-9 w-9 rounded-xl border border-white/10 object-cover shadow-lg shadow-black/50 transition group-hover:scale-105"
-          />
-          <div className="leading-none">
-            <span className="block text-base font-black tracking-tight text-white">
-              سينو <span className="text-[#e50914]">دراما</span>
-            </span>
-            <span className="block text-[10px] font-medium text-[#a3a3b5]">C-DRAMA HUB</span>
-          </div>
-        </button>
+    <>
+      <header
+        className={`fixed inset-x-0 top-0 z-50 pt-safe transition-all duration-300 ${
+          scrolled || searchOpen
+            ? 'glass-panel border-b border-white/8 shadow-xl shadow-black/40'
+            : 'bg-gradient-to-b from-[#0b0b0f]/90 via-[#0b0b0f]/45 to-transparent'
+        }`}
+      >
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
+          {/* Brand Logo (5 consecutive taps opens secret Admin Mode PIN dialog) */}
+          <button
+            type="button"
+            onClick={handleLogoClick}
+            className={`group flex shrink-0 items-center gap-2 text-right select-none ${searchOpen ? 'hidden sm:flex' : 'flex'}`}
+          >
+            <img
+              src="/icon.png"
+              alt="شعار سينو دراما"
+              className="h-9 w-9 rounded-xl border border-white/10 object-cover shadow-lg shadow-black/50 transition group-hover:scale-105"
+            />
+            <div className="leading-none">
+              <span className="block text-base font-black tracking-tight text-white">
+                سينو <span className="text-[#e50914]">دراما</span>
+              </span>
+              <span className="block text-[10px] font-medium text-[#a3a3b5]">C-DRAMA HUB</span>
+            </div>
+          </button>
 
         {/* Desktop Nav Links */}
         <nav className="hidden items-center gap-1 md:flex" aria-label="التنقل الرئيسي">
@@ -120,6 +149,12 @@ export function Navbar() {
           )}
         </div>
       </div>
-    </header>
+      </header>
+      <AdminAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSignIn={signInAdmin}
+      />
+    </>
   )
 }

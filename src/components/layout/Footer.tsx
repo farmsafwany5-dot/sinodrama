@@ -45,7 +45,7 @@ export function Footer() {
             onClick={() => navigate({ route: 'settings' })}
             className="transition hover:text-white"
           >
-            إدارة المحتوى
+            الإعدادات
           </button>
         </div>
       </div>

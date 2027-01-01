@@ -1,7 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth'
+import type { User } from 'firebase/auth'
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import type { ConfirmDialogState } from '../components/common/ConfirmDialog'
+import { ADMIN_ALLOWED_EMAIL } from '../config/admin'
 import { SEED_COMMENTS, SEED_DRAMAS, SEED_USER_STATES, SEED_WATCH_PROGRESS } from '../data/seedDramas'
+import { auth, formatFirebaseAuthError } from '../services/firebase'
 import {
   batchSaveDramasToFirestore,
   deleteDramaFromFirestore,
@@ -16,6 +24,7 @@ import type {
   Drama,
   LibraryStatus,
   PageRoute,
+  PersonalDataBackup,
   SubtitleStyle,
   ToastMessage,
   UserComment,
@@ -45,10 +54,17 @@ interface AppContextValue {
   searchHistory: string[]
   firestoreStatus: FirestoreSyncStatus
   firestoreError: string | null
+  adminMode: boolean
+  adminUser: User | null
+  adminAuthLoading: boolean
 
   // Navigation
   navigate: (next: NavigationState) => void
   openDrama: (dramaId: string, options?: { episodeId?: string; autoPlay?: boolean }) => void
+
+  // Admin Mode (Firebase Authentication Email/Password)
+  signInAdmin: (email: string, password: string) => Promise<void>
+  signOutAdmin: () => Promise<void>
 
   // Drama CRUD (Admin + Firestore auto-sync)
   addDrama: (drama: Drama) => void
@@ -78,7 +94,9 @@ interface AppContextValue {
   addSearchHistory: (term: string) => void
   clearSearchHistory: () => void
   buildBackup: () => AppDataBackup
+  buildPersonalBackup: () => PersonalDataBackup
   importBackup: (backup: AppDataBackup) => void
+  importPersonalBackup: (backup: PersonalDataBackup) => void
   mergeDramas: (newDramas: Drama[]) => void
   clearTmdbCache: () => Promise<void>
 
@@ -173,8 +191,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([])
   const [firestoreStatus, setFirestoreStatus] = useState<FirestoreSyncStatus>('connecting')
   const [firestoreError, setFirestoreError] = useState<string | null>(null)
+  const [adminUser, setAdminUser] = useState<User | null>(null)
+  const [adminAuthLoading, setAdminAuthLoading] = useState<boolean>(true)
+  const adminMode = Boolean(adminUser)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const confirmResolverRef = useRef<((value: boolean) => void) | null>(null)
+
+  // Listen to Firebase Auth state for admin access (catalog reading stays public for everyone)
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (
+        user &&
+        ADMIN_ALLOWED_EMAIL &&
+        user.email?.toLowerCase() !== ADMIN_ALLOWED_EMAIL
+      ) {
+        void signOut(auth)
+        setAdminUser(null)
+      } else {
+        setAdminUser(user)
+      }
+      setAdminAuthLoading(false)
+    })
+    return () => unsubscribe()
+  }, [])
 
   const confirm = useCallback((options: ConfirmDialogState): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -278,6 +317,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [navigate],
   )
+
+  const signInAdmin = useCallback(
+    async (email: string, password: string): Promise<void> => {
+      const cleanEmail = email.trim()
+      try {
+        const credential = await signInWithEmailAndPassword(auth, cleanEmail, password)
+        if (
+          ADMIN_ALLOWED_EMAIL &&
+          credential.user.email?.toLowerCase() !== ADMIN_ALLOWED_EMAIL
+        ) {
+          await signOut(auth)
+          throw new Error('هذا الحساب غير مصرح له بالدخول إلى لوحة الإدارة.')
+        }
+        setAdminUser(credential.user)
+        notify('success', 'تم تسجيل دخول الأدمن بنجاح', credential.user.email ?? undefined)
+        navigate({ route: 'settings' })
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('غير مصرح')) {
+          throw err
+        }
+        throw new Error(formatFirebaseAuthError(err))
+      }
+    },
+    [navigate, notify],
+  )
+
+  const signOutAdmin = useCallback(async (): Promise<void> => {
+    try {
+      await signOut(auth)
+      setAdminUser(null)
+      notify('info', 'تم تسجيل خروج الأدمن')
+    } catch (err) {
+      notify('error', 'تعذر تسجيل الخروج', formatFirebaseAuthError(err))
+    }
+  }, [notify])
 
   const getUserState = useCallback(
     (dramaId: string): UserDramaState => userStates[dramaId] ?? createDefaultUserState(),
@@ -415,6 +489,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addDrama = useCallback(
     (drama: Drama) => {
+      if (!auth.currentUser) {
+        notify('error', 'مطلوب تسجيل دخول الأدمن', 'سجّل الدخول أولاً لإضافة المسلسلات إلى Firestore.')
+        return
+      }
       setDramas((prev) => [drama, ...prev])
       notify('success', `تمت إضافة «${drama.titleAr}» بنجاح`)
       void saveDramaToFirestore(drama)
@@ -434,6 +512,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateDrama = useCallback(
     (drama: Drama) => {
+      if (!auth.currentUser) {
+        notify('error', 'مطلوب تسجيل دخول الأدمن', 'سجّل الدخول أولاً لتعديل المسلسلات في Firestore.')
+        return
+      }
       setDramas((prev) => prev.map((d) => (d.id === drama.id ? drama : d)))
       notify('success', `تم تحديث «${drama.titleAr}»`)
       void saveDramaToFirestore(drama)
@@ -453,6 +535,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const deleteDrama = useCallback(
     (dramaId: string) => {
+      if (!auth.currentUser) {
+        notify('error', 'مطلوب تسجيل دخول الأدمن', 'سجّل الدخول أولاً لحذف المسلسلات من Firestore.')
+        return
+      }
       setDramas((prev) => prev.filter((d) => d.id !== dramaId))
       setWatchProgress((prev) => {
         const next = { ...prev }
@@ -471,6 +557,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   const syncLocalDramasToFirestore = useCallback(async () => {
+    if (!auth.currentUser) {
+      notify('error', 'مطلوب تسجيل دخول الأدمن', 'سجّل الدخول أولاً لرفع المسلسلات إلى Firestore.')
+      return
+    }
     try {
       await batchSaveDramasToFirestore(dramas)
       setFirestoreStatus('connected')
@@ -571,8 +661,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [comments, dramas, settings, userStates, watchProgress],
   )
 
+  const buildPersonalBackup = useCallback((): PersonalDataBackup => {
+    const { tmdbApiKey: _omit, ...preferences } = settings
+    void _omit
+    return {
+      type: 'personal',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      userStates,
+      watchProgress,
+      comments,
+      preferences,
+    }
+  }, [comments, settings, userStates, watchProgress])
+
+  const importPersonalBackup = useCallback(
+    (backup: PersonalDataBackup) => {
+      if (backup.userStates) setUserStates(backup.userStates)
+      if (backup.watchProgress) setWatchProgress(backup.watchProgress)
+      if (backup.comments) setComments(backup.comments)
+      if (backup.preferences) {
+        setSettings((prev) => ({
+          ...DEFAULT_SETTINGS,
+          ...prev,
+          ...backup.preferences,
+          tmdbApiKey: prev.tmdbApiKey,
+        }))
+      }
+      notify('success', 'تم استعادة مفضلاتك وإعداداتك الشخصية بنجاح')
+    },
+    [notify],
+  )
+
   const importBackup = useCallback(
     (backup: AppDataBackup) => {
+      if (!auth.currentUser) {
+        notify('error', 'مطلوب تسجيل دخول الأدمن', 'سجّل الدخول أولاً لاستيراد بيانات الموقع.')
+        return
+      }
       if (backup.dramas.length > 0) {
         setDramas(backup.dramas)
         void batchSaveDramasToFirestore(backup.dramas)
@@ -598,6 +724,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const mergeDramas = useCallback(
     (newDramas: Drama[]) => {
+      if (!auth.currentUser) {
+        notify('error', 'مطلوب تسجيل دخول الأدمن', 'سجّل الدخول أولاً لاستيراد المسلسلات من CSV.')
+        return
+      }
       const existingIds = new Set(dramas.map((d) => d.id))
       const unique = newDramas.filter((d) => !existingIds.has(d.id))
       if (unique.length > 0) {
@@ -639,8 +769,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       searchHistory,
       firestoreStatus,
       firestoreError,
+      adminMode,
+      adminUser,
+      adminAuthLoading,
       navigate,
       openDrama,
+      signInAdmin,
+      signOutAdmin,
       addDrama,
       updateDrama,
       deleteDrama,
@@ -662,7 +797,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addSearchHistory,
       clearSearchHistory,
       buildBackup,
+      buildPersonalBackup,
       importBackup,
+      importPersonalBackup,
       mergeDramas,
       clearTmdbCache,
       notify,
@@ -673,7 +810,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addComment,
       addDrama,
       addSearchHistory,
+      adminAuthLoading,
+      adminMode,
+      adminUser,
       buildBackup,
+      buildPersonalBackup,
       clearSearchHistory,
       clearTmdbCache,
       clearWatchHistory,
@@ -687,6 +828,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       firestoreStatus,
       getUserState,
       importBackup,
+      importPersonalBackup,
       markEpisodeWatched,
       mergeDramas,
       nav,
@@ -701,6 +843,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLibraryStatus,
       setUserRating,
       settings,
+      signInAdmin,
+      signOutAdmin,
       syncLocalDramasToFirestore,
       toasts,
       toggleLike,
