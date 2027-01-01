@@ -13,7 +13,7 @@ import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import type { ConfirmDialogState } from '../components/common/ConfirmDialog'
 import { ADMIN_ALLOWED_EMAIL } from '../config/admin'
 import { SEED_COMMENTS, SEED_DRAMAS, SEED_USER_STATES, SEED_WATCH_PROGRESS } from '../data/seedDramas'
-import { initializeAnalytics, trackEvent } from '../services/analytics'
+import { setupPwaInstallTracking, trackAppSession, trackEvent } from '../services/analytics'
 import { initializeCrashReporting, setCrashUserId } from '../services/crashReporting'
 import { adminAuth, auth, formatFirebaseAuthError, googleProvider } from '../services/firebase'
 import {
@@ -303,10 +303,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const confirmResolverRef = useRef<((value: boolean) => void) | null>(null)
 
-  // Initialize Analytics and Crashlytics cleanly once on startup
+  // Initialize Crashlytics, Analytics session tracking, and PWA install tracking once on startup
   useEffect(() => {
     initializeCrashReporting()
-    void initializeAnalytics()
+    void trackAppSession()
+    const cleanupInstall = setupPwaInstallTracking()
+    return () => {
+      cleanupInstall()
+    }
   }, [])
 
   // Persist liked characters locally

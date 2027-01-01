@@ -59,7 +59,7 @@ service cloud.firestore {
         'mediaType', 'episodeDurationMinutes', 'sourceMaterial', 'season', 'releaseDay',
         'status', 'genres', 'platform', 'rating', 'arabRating',
         'likesCount', 'viewsCount', 'poster', 'backdrop', 'synopsis',
-        'cast', 'relatedIds', 'featured', 'isShortDrama', 'introEndSeconds',
+        'cast', 'relatedIds', 'featured', 'isShortDrama', 'introStartSeconds', 'introEndSeconds',
         'episodes', 'createdAt', 'updatedAt'
       ]);
     }
@@ -92,6 +92,7 @@ service cloud.firestore {
         && (!('relatedIds' in data) || (data.relatedIds is list && data.relatedIds.size() <= 20))
         && (!('featured' in data) || data.featured is bool)
         && (!('isShortDrama' in data) || data.isShortDrama is bool)
+        && (!('introStartSeconds' in data) || (data.introStartSeconds is int && data.introStartSeconds >= 0 && data.introStartSeconds <= 1800))
         && data.introEndSeconds is int && data.introEndSeconds >= 0 && data.introEndSeconds <= 1800
         && data.episodes is list && data.episodes.size() <= 250
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
@@ -251,6 +252,35 @@ service cloud.firestore {
           || (request.resource.data.likesCount == resource.data.likesCount - 1
             && exists(/databases/$(database)/documents/dramaLikes/$(dramaId)/users/$(request.auth.uid))
             && !existsAfter(/databases/$(database)/documents/dramaLikes/$(dramaId)/users/$(request.auth.uid)))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 6. Anonymous aggregate app usage counters (visits & PWA installs, zero PII).
+    // Only verified Admin can read/delete; authenticated sessions may atomically increment one counter by +1 only.
+    // All guest traffic (unauthenticated & signed-in) is tracked safely via Firebase Analytics (GA4).
+    match /stats/app {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['totalVisits', 'totalInstalls'])
+        && request.resource.data.keys().size() == 1
+        && (
+          ('totalVisits' in request.resource.data
+            && request.resource.data.totalVisits is int && request.resource.data.totalVisits == 1)
+          || ('totalInstalls' in request.resource.data
+            && request.resource.data.totalInstalls is int && request.resource.data.totalInstalls == 1)
+        );
+      allow update: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['totalVisits', 'totalInstalls'])
+        && request.resource.data.diff(resource.data).affectedKeys().size() == 1
+        && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalVisits'])
+            && request.resource.data.totalVisits is int
+            && request.resource.data.totalVisits == resource.data.get('totalVisits', 0) + 1)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalInstalls'])
+            && request.resource.data.totalInstalls is int
+            && request.resource.data.totalInstalls == resource.data.get('totalInstalls', 0) + 1)
         );
       allow delete: if isAdmin();
     }

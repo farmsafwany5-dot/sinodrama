@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   Bell,
@@ -34,6 +34,8 @@ import {
 import { DramaFormModal } from '../components/admin/DramaFormModal'
 import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
+import { fetchAppStats, getMeasurementId } from '../services/analytics'
+import type { AppUsageStats } from '../services/analytics'
 import { enablePushNotifications, getSavedFcmToken } from '../services/notifications'
 import {
   exportAsJson,
@@ -127,6 +129,27 @@ export function SettingsAdminPage() {
   const [firestoreBusy, setFirestoreBusy] = useState<'upload' | 'refresh' | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushEnabled, setPushEnabled] = useState(() => Boolean(getSavedFcmToken()))
+  const [appStats, setAppStats] = useState<AppUsageStats | null>(null)
+  const [appStatsLoading, setAppStatsLoading] = useState(false)
+  const hasMeasurementId = Boolean(getMeasurementId())
+
+  const handleRefreshAppStats = async () => {
+    setAppStatsLoading(true)
+    const stats = await fetchAppStats()
+    setAppStats(stats)
+    setAppStatsLoading(false)
+  }
+
+  useEffect(() => {
+    if (!adminMode || !adminUser) return
+    let cancelled = false
+    void fetchAppStats().then((stats) => {
+      if (!cancelled) setAppStats(stats)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [adminMode, adminUser])
 
   const handleEnablePush = async () => {
     setPushBusy(true)
@@ -614,17 +637,48 @@ export function SettingsAdminPage() {
             </button>
           </div>
 
-          {/* SDK Integrations Status (FCM / Analytics / Crashlytics) */}
+          {/* SDK Integrations Status & App Stats (Admin Mode only) */}
           <section className="rounded-3xl border border-white/8 bg-[#15151d] p-4 sm:p-6">
-            <h3 className="mb-3 flex items-center gap-2 text-base font-extrabold text-white">
-              <Activity className="h-5 w-5 text-sky-400" />
-              <span>حالة التنبيهات والتحليلات (SDKs)</span>
-            </h3>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
+                <Activity className="h-5 w-5 text-sky-400" />
+                <span>إحصائيات التطبيق والتحليلات (SDKs)</span>
+              </h3>
+              <button
+                type="button"
+                disabled={appStatsLoading}
+                onClick={() => void handleRefreshAppStats()}
+                className="inline-flex items-center gap-1 rounded-xl border border-white/12 bg-white/6 px-3 py-1.5 text-[11px] font-bold text-[#d4d4e0] transition hover:bg-white/12 hover:text-white disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${appStatsLoading ? 'animate-spin' : ''}`} />
+                <span>تحديث العدادات</span>
+              </button>
+            </div>
+
+            <div className="mb-3 grid grid-cols-2 gap-2.5 text-xs">
+              <div className="rounded-2xl border border-sky-500/25 bg-sky-500/8 p-3.5">
+                <p className="text-[11px] font-bold text-sky-300">إجمالي الزيارات</p>
+                <p className="mt-1 text-2xl font-black text-white tabular-nums">
+                  {appStats ? appStats.totalVisits.toLocaleString('ar-EG') : '—'}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[#a3a3b5]">stats/app · totalVisits</p>
+              </div>
+              <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-3.5">
+                <p className="text-[11px] font-bold text-emerald-300">تثبيتات PWA</p>
+                <p className="mt-1 text-2xl font-black text-white tabular-nums">
+                  {appStats ? appStats.totalInstalls.toLocaleString('ar-EG') : '—'}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[#a3a3b5]">stats/app · totalInstalls</p>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
               <div className="rounded-2xl border border-white/8 bg-[#0b0b0f]/75 p-3">
                 <p className="font-bold text-white">Firebase Analytics</p>
                 <p className="mt-1 text-[11px] text-[#a3a3b5]">
-                  أحداث التشغيل والتقييم والإعجاب جاهزة
+                  {hasMeasurementId
+                    ? 'مفعّل (app_visit · pwa_open_installed · pwa_installed)'
+                    : 'بانتظار ضبط VITE_FIREBASE_MEASUREMENT_ID لتسجيل أحداث GA4'}
                 </p>
               </div>
               <div className="rounded-2xl border border-white/8 bg-[#0b0b0f]/75 p-3">

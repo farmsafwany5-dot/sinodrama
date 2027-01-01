@@ -12,6 +12,8 @@ import { getFirestore } from 'firebase/firestore'
  *   unlocked via 5 consecutive taps on the logo so regular viewer accounts can never mix
  *   with or unlock admin permissions.
  */
+const envMeasurementId = (import.meta.env.VITE_FIREBASE_MEASUREMENT_ID as string | undefined)?.trim()
+
 export const firebaseConfig = {
   apiKey: 'AIzaSyCt5Zfi5StkAPVdEfejR1MhU5RNNcN0rz8',
   authDomain: 'sino-drama.firebaseapp.com',
@@ -19,6 +21,7 @@ export const firebaseConfig = {
   storageBucket: 'sino-drama.firebasestorage.app',
   messagingSenderId: '666632918872',
   appId: '1:666632918872:web:0c322f3c92c328f8c9372d',
+  ...(envMeasurementId ? { measurementId: envMeasurementId } : {}),
 } as const
 
 export const app = getApps().find((a) => a.name === '[DEFAULT]') ?? initializeApp(firebaseConfig)
