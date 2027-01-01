@@ -488,23 +488,34 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
               طاقم العمل
             </h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {drama.cast.map((member) => (
-                <div
-                  key={`${member.nameAr}-${member.nameEn}`}
-                  className="flex items-center gap-3 rounded-2xl border border-white/6 bg-[#0b0b0f]/75 p-3"
-                >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e50914] to-[#7a0a12] text-sm font-black text-white">
-                    {member.nameAr.slice(0, 1)}
+              {drama.cast.map((member) => {
+                const subLabel =
+                  member.nameEn && member.nameEn !== member.nameAr
+                    ? member.role
+                      ? `${member.nameEn} · ${member.role}`
+                      : member.nameEn
+                    : member.role || ''
+                return (
+                  <div
+                    key={`${member.nameAr}-${member.nameEn}-${member.role ?? ''}`}
+                    className="flex items-center gap-3 rounded-2xl border border-white/6 bg-[#0b0b0f]/75 p-3"
+                  >
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e50914] to-[#7a0a12] text-sm font-black uppercase text-white">
+                      {(member.nameAr || member.nameEn).slice(0, 1)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-white">
+                        {member.nameAr || member.nameEn}
+                      </p>
+                      {subLabel && (
+                        <p className="truncate text-[11px] text-[#a3a3b5]" dir="auto">
+                          {subLabel}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-white">{member.nameAr}</p>
-                    <p className="truncate text-[11px] text-[#a3a3b5]">
-                      {member.nameEn}
-                      {member.role ? ` · ${member.role}` : ''}
-                    </p>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </section>
         )}

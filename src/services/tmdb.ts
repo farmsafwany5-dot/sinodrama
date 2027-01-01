@@ -302,7 +302,7 @@ export async function fetchTmdbSeriesDetails(
     throw new Error('رقم TMDB غير صالح. يجب أن يكون أرقاماً فقط مثل 210733.')
   }
 
-  const cacheKey = `tmdb_tv_details_v2_${cleanId}`
+  const cacheKey = `tmdb_tv_details_v3_${cleanId}`
   const cached = await cacheDb.get<TmdbCacheEntry<TmdbSeriesDetails>>(cacheKey)
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
     return { details: cached.data, fromCache: true }
@@ -311,12 +311,20 @@ export async function fetchTmdbSeriesDetails(
   const [arData, enData] = await Promise.all([
     tmdbFetch<RawTvDetailsResponse>(`/tv/${cleanId}`, rawKey, {
       language: 'ar-SA',
-      append_to_response: 'credits',
     }),
     tmdbFetch<RawTvDetailsResponse>(`/tv/${cleanId}`, rawKey, {
       language: 'en-US',
+      append_to_response: 'credits',
     }).catch(() => null),
   ])
+
+  const creditsEn =
+    enData?.credits ??
+    (await tmdbFetch<NonNullable<RawTvDetailsResponse['credits']>>(
+      `/tv/${cleanId}/credits`,
+      rawKey,
+      { language: 'en-US' },
+    ).catch(() => null))
 
   const arOverview = (arData.overview || '').trim()
   const enOverview = (enData?.overview || '').trim()
@@ -337,14 +345,20 @@ export async function fetchTmdbSeriesDetails(
   const mergedGenres = [...(arData.genres ?? []), ...(enData?.genres ?? [])]
   const combinedHint = `${titleEn} ${arOverview} ${enOverview}`
 
-  const cast: CastMember[] = (arData.credits?.cast ?? [])
-    .slice(0, 6)
-    .map((member) => ({
-      nameAr: member.name || member.original_name || '',
-      nameEn: member.original_name || member.name || '',
-      role: member.character || undefined,
-    }))
-    .filter((c) => Boolean(c.nameAr || c.nameEn))
+  // Always use English credits (name & character) so no Chinese characters leak into the Arabic UI
+  const rawCast = creditsEn?.cast ?? []
+  const cast: CastMember[] = rawCast
+    .slice(0, 8)
+    .map((member) => {
+      const englishName = (member.name || '').trim() || (member.original_name || '').trim()
+      const englishRole = (member.character || '').trim()
+      return {
+        nameAr: englishName,
+        nameEn: englishName,
+        role: englishRole || undefined,
+      }
+    })
+    .filter((c) => Boolean(c.nameEn))
 
   const posterPath = arData.poster_path || enData?.poster_path
   const backdropPath = arData.backdrop_path || enData?.backdrop_path || posterPath

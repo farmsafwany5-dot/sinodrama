@@ -60,7 +60,9 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   const [synopsis, setSynopsis] = useState(initialDrama?.synopsis ?? '')
   const [genres, setGenres] = useState<string[]>(initialDrama?.genres ?? ['رومانسي'])
   const [castText, setCastText] = useState(
-    initialDrama?.cast.map((c) => `${c.nameAr}|${c.nameEn}`).join(', ') ?? '',
+    initialDrama?.cast
+      .map((c) => (c.role ? `${c.nameAr}|${c.nameEn}|${c.role}` : `${c.nameAr}|${c.nameEn}`))
+      .join(', ') ?? '',
   )
   const [featured, setFeatured] = useState(Boolean(initialDrama?.featured))
   const [isShortDrama, setIsShortDrama] = useState(Boolean(initialDrama?.isShortDrama))
@@ -95,7 +97,11 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
     if (details.synopsis) setSynopsis(details.synopsis)
     if (details.rating > 0) setRating(details.rating)
     if (details.cast.length > 0) {
-      setCastText(details.cast.map((c) => `${c.nameAr}|${c.nameEn}`).join(', '))
+      setCastText(
+        details.cast
+          .map((c) => (c.role ? `${c.nameAr}|${c.nameEn}|${c.role}` : `${c.nameAr}|${c.nameEn}`))
+          .join(', '),
+      )
     }
     setTmdbResults([])
 
@@ -271,9 +277,13 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)
-      .map((pair) => {
-        const [nameAr, nameEn] = pair.split('|').map((v) => v.trim())
-        return { nameAr: nameAr || nameEn, nameEn: nameEn || nameAr }
+      .map((entry) => {
+        const [nameAr, nameEn, role] = entry.split('|').map((v) => v.trim())
+        return {
+          nameAr: nameAr || nameEn,
+          nameEn: nameEn || nameAr,
+          role: role || undefined,
+        }
       })
 
     const saved: Drama = {
