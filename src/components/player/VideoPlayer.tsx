@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
-import { localVideoDb } from '../../services/storage'
+import { localSubtitleDb, localVideoDb } from '../../services/storage'
 import { decodeSubtitleBuffer, loadSubtitleFromUrl, parseSubtitles } from '../../services/subtitleUtils'
 import type { SubtitleCue } from '../../services/subtitleUtils'
 import {
@@ -55,6 +55,11 @@ interface VideoPlayerProps {
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2]
 const SUB_COLORS = ['#ffffff', '#f5b301', '#7dd3fc', '#86efac']
+const SUB_SIZE_PRESETS = [
+  { label: 'صغير', size: 15 },
+  { label: 'متوسط', size: 20 },
+  { label: 'كبير', size: 27 },
+] as const
 const YT_QUALITY_LABELS: Record<string, string> = {
   highres: '4K+',
   hd2160: '2160p',
@@ -172,6 +177,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     return def?.id ?? null
   })
   const [activeCues, setActiveCues] = useState<SubtitleCue[]>([])
+  const [subtitleOffset, setSubtitleOffset] = useState<number>(0) // seconds (+ = earlier, - = later)
 
   // Next episode countdown
   const epIdx = drama.episodes.findIndex((e) => e.id === episode.id)
@@ -196,6 +202,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     setDuration(0)
     setBufferedEnd(0)
     setNextCountdown(null)
+    setSubtitleOffset(0)
     setOpenMenu('none')
     resumedOnceRef.current = null
     introSkippedRef.current = null
@@ -203,7 +210,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     setActiveTrackId(def?.id ?? null)
   }, [episode.id, episode.subtitles])
 
-  // Load subtitle cues whenever activeTrackId changes
+  // Load subtitle cues whenever activeTrackId changes (supports local uploads, IndexedDB, and remote .srt/.vtt URLs)
   useEffect(() => {
     let cancelled = false
     if (!activeTrackId) {
@@ -219,6 +226,28 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     if (!track) {
       setActiveCues([])
       return
+    }
+    if (localSubtitleDb.isLocalSubtitleUrl(track.url)) {
+      localSubtitleDb
+        .getText(track.url)
+        .then((res) => {
+          if (cancelled) return
+          if (!res) {
+            setActiveCues([])
+            notify('warning', 'تعذر العثور على ملف الترجمة المحلي في ذاكرة الجهاز')
+            return
+          }
+          setActiveCues(parseSubtitles(res.text))
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setActiveCues([])
+            notify('warning', 'تعذر قراءة ملف الترجمة المحلي')
+          }
+        })
+      return () => {
+        cancelled = true
+      }
     }
     loadSubtitleFromUrl(track.url)
       .then((cues) => {
@@ -433,6 +462,8 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
             modestbranding: 1,
             playsinline: 1,
             iv_load_policy: 3,
+            cc_load_policy: 1,
+            cc_lang_pref: 'ar',
             origin: window.location.origin,
           },
           events: {
@@ -1068,12 +1099,13 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [isImmersive, seekBy, toggleFullscreen, toggleMute, togglePlay, unlockOrientationSafely])
 
-  // Active subtitle cue text for currentTime
+  // Active subtitle cue text for currentTime (adjusted by sync offset ±0.5s steps)
   const activeCueText = useMemo(() => {
     if (!activeTrackId || activeCues.length === 0) return ''
-    const cue = activeCues.find((c) => currentTime >= c.start && currentTime <= c.end)
+    const syncedTime = currentTime + subtitleOffset
+    const cue = activeCues.find((c) => syncedTime >= c.start && syncedTime <= c.end)
     return cue?.text ?? ''
-  }, [activeCues, activeTrackId, currentTime])
+  }, [activeCues, activeTrackId, currentTime, subtitleOffset])
 
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
   const bufferedPct = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0
@@ -1293,24 +1325,27 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               </button>
             )}
 
-            {/* Customizable Arabic Subtitle Overlay */}
+            {/* Customizable Arabic Subtitle Overlay (RTL, inside safe-area, above controls bar) */}
             {activeCueText && !errorMsg && (
               <div
-                className="pointer-events-none absolute inset-x-4 z-20 flex justify-center transition-all duration-200"
+                className="pointer-events-none absolute inset-x-0 z-20 flex justify-center transition-all duration-200"
                 style={{
+                  paddingLeft: 'max(env(safe-area-inset-left, 0px), 1rem)',
+                  paddingRight: 'max(env(safe-area-inset-right, 0px), 1rem)',
                   bottom: controlsVisible
-                    ? `${Math.max(88, settings.subtitleStyle.bottomOffset + 28)}px`
-                    : `${settings.subtitleStyle.bottomOffset}px`,
+                    ? `calc(max(env(safe-area-inset-bottom, 0px), 0.75rem) + ${Math.max(92, settings.subtitleStyle.bottomOffset + 24)}px)`
+                    : `calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + ${Math.max(16, settings.subtitleStyle.bottomOffset - 24)}px)`,
                 }}
               >
                 <p
                   dir="rtl"
-                  className="max-w-[90%] whitespace-pre-line rounded-xl px-4 py-1.5 text-center font-bold leading-relaxed shadow-lg"
+                  className="max-w-[92%] whitespace-pre-line rounded-xl px-4 py-1.5 text-center font-bold leading-relaxed shadow-xl"
                   style={{
                     fontSize: `${settings.subtitleStyle.fontSize}px`,
                     color: settings.subtitleStyle.color,
                     backgroundColor: `rgba(8, 8, 12, ${settings.subtitleStyle.bgOpacity})`,
-                    textShadow: '0 2px 6px rgba(0,0,0,0.85)',
+                    textShadow:
+                      '0 2px 6px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)',
                   }}
                 >
                   {activeCueText}
@@ -1633,10 +1668,13 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                         ? 'bg-[#e50914]/25 text-[#f5b301]'
                         : 'text-white/85 hover:bg-white/15'
                     }`}
-                    title="إعدادات الترجمة"
+                    title="CC / الترجمة"
+                    aria-label="CC / الترجمة"
                   >
-                    <Captions className="h-4 w-4" />
-                    <span className="hidden sm:inline">ترجمة</span>
+                    <Captions className="h-4 w-4 shrink-0" />
+                    <span className="whitespace-nowrap">
+                      CC<span className="hidden sm:inline"> / الترجمة</span>
+                    </span>
                   </button>
 
                   <button
@@ -1681,21 +1719,21 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
                   {/* Subtitles Menu Popover */}
                   {openMenu === 'subtitles' && (
-                    <div className="absolute bottom-11 left-0 z-[60] max-h-[60vh] w-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#15151d]/98 p-3.5 text-right shadow-2xl backdrop-blur-xl">
+                    <div className="absolute bottom-11 left-0 z-[60] max-h-[65vh] w-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#15151d]/98 p-3.5 text-right shadow-2xl backdrop-blur-xl">
                       <div className="mb-2.5 flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-white">الترجمة العربية</span>
+                        <span className="text-xs font-extrabold text-white">CC / الترجمة العربية</span>
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
                           className="inline-flex items-center gap-1 rounded-lg bg-[#e50914]/20 px-2 py-1 text-[10px] font-bold text-[#ff7b82] hover:bg-[#e50914]/35"
                         >
                           <Upload className="h-3 w-3" />
-                          <span>رفع SRT / VTT</span>
+                          <span>ملف SRT / VTT</span>
                         </button>
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept=".vtt,.srt,text/vtt"
+                          accept=".vtt,.srt,text/vtt,application/x-subrip"
                           className="hidden"
                           onChange={handleUploadSubtitle}
                         />
@@ -1732,22 +1770,87 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                       </div>
 
                       <div className="space-y-2.5 border-t border-white/10 pt-2.5 text-[11px]">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[#a3a3b5]">حجم الخط</span>
-                          <span className="font-bold text-white tabular-nums">
-                            {settings.subtitleStyle.fontSize}px
-                          </span>
+                        {/* Font Size Presets (صغير / متوسط / كبير) */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[#a3a3b5]">حجم الخط</span>
+                            <span className="font-bold text-white tabular-nums">
+                              {settings.subtitleStyle.fontSize}px
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {SUB_SIZE_PRESETS.map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => updateSubtitleStyle({ fontSize: preset.size })}
+                                className={`rounded-lg py-1 text-[11px] font-bold transition ${
+                                  settings.subtitleStyle.fontSize === preset.size
+                                    ? 'bg-[#f5b301] text-[#0b0b0f]'
+                                    : 'bg-white/6 text-[#d4d4e0] hover:bg-white/12'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                          <input
+                            type="range"
+                            min={14}
+                            max={34}
+                            value={settings.subtitleStyle.fontSize}
+                            onChange={(e) =>
+                              updateSubtitleStyle({ fontSize: Number.parseInt(e.target.value, 10) })
+                            }
+                            className="sino-range gold-range w-full"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min={14}
-                          max={34}
-                          value={settings.subtitleStyle.fontSize}
-                          onChange={(e) =>
-                            updateSubtitleStyle({ fontSize: Number.parseInt(e.target.value, 10) })
-                          }
-                          className="sino-range gold-range w-full"
-                        />
+
+                        {/* Sync Offset Adjustment (±0.5s) */}
+                        <div className="space-y-1.5 border-t border-white/10 pt-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[#a3a3b5]">تزامن الترجمة</span>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                dir="ltr"
+                                className={`font-bold tabular-nums ${
+                                  subtitleOffset === 0 ? 'text-white' : 'text-[#f5b301]'
+                                }`}
+                              >
+                                {subtitleOffset > 0 ? `+${subtitleOffset.toFixed(1)}` : subtitleOffset.toFixed(1)}s
+                              </span>
+                              {subtitleOffset !== 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSubtitleOffset(0)}
+                                  className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-white/20"
+                                >
+                                  إعادة
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSubtitleOffset((prev) => Math.round((prev - 0.5) * 10) / 10)
+                              }
+                              className="rounded-lg bg-white/8 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/15"
+                            >
+                              تأخير -0.5 ث
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSubtitleOffset((prev) => Math.round((prev + 0.5) * 10) / 10)
+                              }
+                              className="rounded-lg bg-white/8 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/15"
+                            >
+                              تقديم +0.5 ث
+                            </button>
+                          </div>
+                        </div>
 
                         <div className="flex items-center justify-between">
                           <span className="text-[#a3a3b5]">شفافية الخلفية</span>

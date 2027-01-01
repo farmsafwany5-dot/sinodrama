@@ -16,7 +16,7 @@ const SAMPLE_MP4_BLAZES =
 const SAMPLE_MP4_ESCAPES =
   'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4'
 const SAMPLE_YT_EMBED =
-  'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3'
+  'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3&cc_load_policy=1&cc_lang_pref=ar'
 
 function buildEpisodes(
   dramaId: string,

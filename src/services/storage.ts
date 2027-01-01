@@ -317,3 +317,101 @@ export function formatFileSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
+// Separate IndexedDB database for admin-uploaded Arabic subtitle files (.srt / .vtt)
+const SUB_DB_NAME = 'sinodrama_subtitles_db'
+const SUB_STORE_NAME = 'local_subtitles'
+const SUB_DB_VERSION = 1
+export const LOCAL_SUBTITLE_PREFIX = 'idb-sub://local-sub/'
+
+interface StoredLocalSubtitle {
+  id: string
+  name: string
+  format: 'srt' | 'vtt'
+  text: string
+  cueCount: number
+  savedAt: number
+}
+
+function openSubtitleDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('المتصفح لا يدعم حفظ ملفات الترجمة محلياً (IndexedDB).'))
+      return
+    }
+    const req = indexedDB.open(SUB_DB_NAME, SUB_DB_VERSION)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(SUB_STORE_NAME)) {
+        db.createObjectStore(SUB_STORE_NAME, { keyPath: 'id' })
+      }
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error ?? new Error('تعذر فتح قاعدة تخزين الترجمة المحلية.'))
+  })
+}
+
+export const localSubtitleDb = {
+  isLocalSubtitleUrl(url: string): boolean {
+    return url.startsWith(LOCAL_SUBTITLE_PREFIX)
+  },
+
+  async save(
+    name: string,
+    format: 'srt' | 'vtt',
+    text: string,
+    cueCount: number,
+  ): Promise<{ id: string; url: string }> {
+    const id = `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const record: StoredLocalSubtitle = {
+      id,
+      name,
+      format,
+      text,
+      cueCount,
+      savedAt: Date.now(),
+    }
+    const db = await openSubtitleDb()
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(SUB_STORE_NAME, 'readwrite')
+      tx.objectStore(SUB_STORE_NAME).put(record)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error ?? new Error('تعذر حفظ ملف الترجمة محلياً.'))
+    })
+    return { id, url: `${LOCAL_SUBTITLE_PREFIX}${id}` }
+  },
+
+  async getText(idbUrl: string): Promise<{ text: string; name: string; format: 'srt' | 'vtt' } | null> {
+    if (!this.isLocalSubtitleUrl(idbUrl)) return null
+    const id = idbUrl.slice(LOCAL_SUBTITLE_PREFIX.length)
+    try {
+      const db = await openSubtitleDb()
+      const record = await new Promise<StoredLocalSubtitle | undefined>((resolve) => {
+        const tx = db.transaction(SUB_STORE_NAME, 'readonly')
+        const req = tx.objectStore(SUB_STORE_NAME).get(id)
+        req.onsuccess = () => resolve(req.result as StoredLocalSubtitle | undefined)
+        req.onerror = () => resolve(undefined)
+      })
+      if (!record?.text) return null
+      return { text: record.text, name: record.name, format: record.format }
+    } catch {
+      return null
+    }
+  },
+
+  async remove(idbUrl: string): Promise<void> {
+    if (!this.isLocalSubtitleUrl(idbUrl)) return
+    const id = idbUrl.slice(LOCAL_SUBTITLE_PREFIX.length)
+    try {
+      const db = await openSubtitleDb()
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(SUB_STORE_NAME, 'readwrite')
+        tx.objectStore(SUB_STORE_NAME).delete(id)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+      })
+    } catch {
+      // ignore cleanup errors
+    }
+  },
+}
+

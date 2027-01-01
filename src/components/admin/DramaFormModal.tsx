@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import {
   AlertCircle,
+  Captions,
   CheckCircle2,
   FolderOpen,
   HardDrive,
@@ -11,10 +12,12 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
-import { formatFileSize, localVideoDb } from '../../services/storage'
+import { formatFileSize, localSubtitleDb, localVideoDb } from '../../services/storage'
+import { decodeSubtitleBuffer, parseSubtitles } from '../../services/subtitleUtils'
 import { fetchTmdbSeriesDetails, searchTmdbSeries } from '../../services/tmdb'
 import type { TmdbSearchResult, TmdbSeriesDetails } from '../../services/tmdb'
 import { GENRE_OPTIONS, PLATFORM_OPTIONS } from '../../types'
@@ -396,6 +399,10 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   }
 
   const updateSubtitleUrl = (epIdx: number, url: string) => {
+    const prevUrl = episodes[epIdx]?.subtitles?.[0]?.url
+    if (prevUrl && localSubtitleDb.isLocalSubtitleUrl(prevUrl) && prevUrl !== url) {
+      void localSubtitleDb.remove(prevUrl)
+    }
     const format: 'srt' | 'vtt' = url.toLowerCase().includes('.srt') ? 'srt' : 'vtt'
     setEpisodes((prev) =>
       prev.map((ep, i) => {
@@ -415,6 +422,49 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
         return { ...ep, subtitles: subs }
       }),
     )
+  }
+
+  const handlePickLocalSubtitle = async (epIdx: number, file: File) => {
+    const targetEp = episodes[epIdx]
+    if (!targetEp) return
+    try {
+      const buffer = await file.arrayBuffer()
+      const decoded = decodeSubtitleBuffer(buffer)
+      const cues = parseSubtitles(decoded)
+      if (cues.length === 0) {
+        notify('error', 'ملف الترجمة لا يحتوي على أسطر صالحة (.srt أو .vtt)')
+        return
+      }
+      const prevUrl = targetEp.subtitles?.[0]?.url
+      if (prevUrl && localSubtitleDb.isLocalSubtitleUrl(prevUrl)) {
+        await localSubtitleDb.remove(prevUrl)
+      }
+      const format: 'srt' | 'vtt' = file.name.toLowerCase().endsWith('.srt') ? 'srt' : 'vtt'
+      const { url } = await localSubtitleDb.save(file.name, format, decoded, cues.length)
+      const shortName = file.name.length > 26 ? `${file.name.slice(0, 23)}...` : file.name
+      setEpisodes((prev) =>
+        prev.map((ep, i) =>
+          i === epIdx
+            ? {
+                ...ep,
+                subtitles: [
+                  {
+                    id: `${ep.id}-sub-local`,
+                    label: `${shortName} (${cues.length} سطر)`,
+                    lang: 'ar',
+                    url,
+                    format,
+                    isDefault: true,
+                  },
+                ],
+              }
+            : ep,
+        ),
+      )
+      notify('success', `تم إرفاق الترجمة العربية «${file.name}» (${cues.length} سطر)`)
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر قراءة أو حفظ ملف الترجمة')
+    }
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1053,14 +1103,59 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
                     </button>
                   </div>
 
-                  {/* Subtitle URL */}
-                  <input
-                    type="text"
-                    value={ep.subtitles?.[0]?.url ?? ''}
-                    onChange={(e) => updateSubtitleUrl(epIdx, e.target.value)}
-                    placeholder="رابط ملف الترجمة العربية (.vtt أو .srt) — اختياري"
-                    className="w-full rounded-lg border border-white/10 bg-[#15151d] px-2.5 py-1.5 text-[11px] text-white placeholder:text-[#6b6b80]"
-                  />
+                  {/* Arabic Subtitles: Direct URL OR Upload .srt / .vtt file */}
+                  <div className="rounded-xl border border-white/8 bg-[#15151d]/60 p-2">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#d4d4e0]">
+                        <Captions className="h-3.5 w-3.5 text-[#f5b301]" />
+                        <span>الترجمة العربية (.srt أو .vtt)</span>
+                      </span>
+                      <label
+                        htmlFor={`sub-file-${ep.id}`}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#f5b301]/35 bg-[#f5b301]/12 px-2.5 py-1 text-[10px] font-bold text-[#f5b301] transition hover:bg-[#f5b301]/25"
+                        title="رفع ملف ترجمة من الجهاز"
+                      >
+                        <Upload className="h-3 w-3" />
+                        <span>رفع من الجهاز</span>
+                        <input
+                          id={`sub-file-${ep.id}`}
+                          type="file"
+                          accept=".srt,.vtt,text/vtt,application/x-subrip"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0]
+                            if (f) void handlePickLocalSubtitle(epIdx, f)
+                            e.target.value = ''
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {ep.subtitles?.[0]?.url && localSubtitleDb.isLocalSubtitleUrl(ep.subtitles[0].url) ? (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200">
+                        <span className="flex items-center gap-1.5 truncate">
+                          <HardDrive className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          <span className="truncate">{ep.subtitles[0].label}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateSubtitleUrl(epIdx, '')}
+                          className="shrink-0 text-[10px] text-rose-300 hover:underline"
+                        >
+                          إزالة
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={ep.subtitles?.[0]?.url ?? ''}
+                        onChange={(e) => updateSubtitleUrl(epIdx, e.target.value)}
+                        placeholder="أو الصق رابط ملف الترجمة المباشر (.srt أو .vtt)..."
+                        className="w-full rounded-lg border border-white/10 bg-[#0b0b0f] px-2.5 py-1.5 text-left text-[11px] text-white placeholder:text-right placeholder:text-[#6b6b80]"
+                      />
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
