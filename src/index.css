@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Cairo", "Tajawal", system-ui, -apple-system, sans-serif;
+  --color-bg-base: #0b0b0f;
+  --color-bg-surface: #15151d;
+  --color-bg-elevated: #1d1d28;
+  --color-brand: #e50914;
+  --color-brand-hover: #ff1f2b;
+  --color-gold: #f5b301;
+  --color-gold-soft: #ffcf4a;
+  --color-text-primary: #f5f5f7;
+  --color-text-secondary: #a3a3b5;
+  --color-text-muted: #6b6b80;
+}
+
+@layer base {
+  html {
+    direction: rtl;
+    background-color: #0b0b0f;
+    color: #f5f5f7;
+    font-family: "Cairo", "Tajawal", system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #0b0b0f;
+    color: #f5f5f7;
+    overflow-x: clip;
+    min-height: 100dvh;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0b0b0f;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #272736;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3d3d54;
+  }
+}
+
+/* Hide scrollbars cleanly for horizontal carousels */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Skeleton shimmer */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    #15151d 25%,
+    #222230 50%,
+    #15151d 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* Glass surface */
+.glass-panel {
+  background: rgba(11, 11, 15, 0.94);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+/* Safe area padding for mobile PWA / Capacitor notch & gesture bars */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0rem, env(safe-area-inset-top));
+}
+
+/* Range input styling */
+input[type="range"].sino-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].sino-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+input[type="range"].sino-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #e50914;
+  border: 2px solid #ffffff;
+  margin-top: -5px;
+  box-shadow: 0 2px 8px rgba(229, 9, 20, 0.55);
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].sino-range:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+input[type="range"].sino-range.gold-range::-webkit-slider-thumb {
+  background: #f5b301;
+  box-shadow: 0 2px 8px rgba(245, 179, 1, 0.55);
+}
+
+/* Player progress track always LTR for standard video timeline */
+.player-ltr {
+  direction: ltr;
+}

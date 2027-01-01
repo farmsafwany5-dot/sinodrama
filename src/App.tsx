@@ -1,0 +1,40 @@
+import { ToastContainer } from './components/common/ToastContainer'
+import { BottomNav } from './components/layout/BottomNav'
+import { Footer } from './components/layout/Footer'
+import { Navbar } from './components/layout/Navbar'
+import { AppProvider, useApp } from './context/AppContext'
+import { DramaDetailsPage } from './pages/DramaDetailsPage'
+import { ExplorePage } from './pages/ExplorePage'
+import { HomePage } from './pages/HomePage'
+import { LibraryPage } from './pages/LibraryPage'
+import { SettingsAdminPage } from './pages/SettingsAdminPage'
+import { TopRankingPage } from './pages/TopRankingPage'
+
+function AppShell() {
+  const { nav } = useApp()
+
+  return (
+    <div dir="rtl" className="min-h-screen bg-[#0b0b0f] text-[#f5f5f7]">
+      <Navbar />
+      <ToastContainer />
+
+      {nav.route === 'home' && <HomePage />}
+      {nav.route === 'explore' && <ExplorePage />}
+      {nav.route === 'details' && nav.dramaId && <DramaDetailsPage dramaId={nav.dramaId} />}
+      {nav.route === 'ranking' && <TopRankingPage />}
+      {nav.route === 'library' && <LibraryPage />}
+      {nav.route === 'settings' && <SettingsAdminPage />}
+
+      <Footer />
+      <BottomNav />
+    </div>
+  )
+}
+
+export default function App() {
+  return (
+    <AppProvider>
+      <AppShell />
+    </AppProvider>
+  )
+}

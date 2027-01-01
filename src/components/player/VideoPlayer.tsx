@@ -1,0 +1,1224 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Hls from 'hls.js'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  AlertTriangle,
+  Captions,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  FastForward,
+  Maximize,
+  Minimize,
+  Pause,
+  PictureInPicture2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Server,
+  Settings2,
+  SkipForward,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react'
+import { useApp } from '../../context/AppContext'
+import { decodeSubtitleBuffer, loadSubtitleFromUrl, parseSubtitles } from '../../services/subtitleUtils'
+import type { SubtitleCue } from '../../services/subtitleUtils'
+import type { Drama, Episode, SubtitleTrack, VideoServer } from '../../types'
+
+interface VideoPlayerProps {
+  drama: Drama
+  episode: Episode
+  onSelectEpisode: (ep: Episode) => void
+  onClose?: () => void
+}
+
+const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2]
+const SUB_COLORS = ['#ffffff', '#f5b301', '#7dd3fc', '#86efac']
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00'
+  const total = Math.floor(seconds)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  if (h > 0) {
+    return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
+  }
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
+}
+
+function toYoutubeEmbedUrl(url: string): string {
+  if (url.includes('youtube.com/embed/')) return url
+  const watchMatch = url.match(/[?&]v=([^&]+)/)
+  if (watchMatch) return `https://www.youtube.com/embed/${watchMatch[1]}?rel=0`
+  const shortMatch = url.match(/youtu\.be\/([^?&]+)/)
+  if (shortMatch) return `https://www.youtube.com/embed/${shortMatch[1]}?rel=0`
+  return url
+}
+
+export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoPlayerProps) {
+  const {
+    settings,
+    watchProgress,
+    saveEpisodeProgress,
+    updateSubtitleStyle,
+    updateSettings,
+    notify,
+  } = useApp()
+
+  const containerRef = useRef<HTMLDivElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const hlsRef = useRef<Hls | null>(null)
+  const hideTimerRef = useRef<number | null>(null)
+  const lastTapRef = useRef<{ time: number; side: 'left' | 'right' } | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const resumedOnceRef = useRef<string | null>(null)
+  const introSkippedRef = useRef<string | null>(null)
+
+  const servers: VideoServer[] = useMemo(() => episode.servers ?? [], [episode.servers])
+  const [serverIndex, setServerIndex] = useState(0)
+  const activeServer = servers[serverIndex] ?? servers[0]
+  const isIframeMode = activeServer?.type === 'iframe' || activeServer?.type === 'youtube'
+
+  // Playback states
+  const [playing, setPlaying] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [bufferedEnd, setBufferedEnd] = useState(0)
+  const [volume, setVolume] = useState(1)
+  const [muted, setMuted] = useState(false)
+  const [playbackRate, setPlaybackRate] = useState(1)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [controlsVisible, setControlsVisible] = useState(true)
+  const [hoverTime, setHoverTime] = useState<number | null>(null)
+  const [hoverPercent, setHoverPercent] = useState(0)
+  const [doubleTapFeedback, setDoubleTapFeedback] = useState<'left' | 'right' | null>(null)
+
+  // HLS quality selector
+  const [hlsLevels, setHlsLevels] = useState<Array<{ index: number; label: string; height: number }>>([])
+  const [selectedLevel, setSelectedLevel] = useState<number>(-1) // -1 = auto
+
+  // Menus
+  const [openMenu, setOpenMenu] = useState<'none' | 'settings' | 'subtitles'>('none')
+
+  // Subtitles state
+  const episodeTracks = useMemo<SubtitleTrack[]>(() => episode.subtitles ?? [], [episode.subtitles])
+  const [customTracks, setCustomTracks] = useState<Array<SubtitleTrack & { cues: SubtitleCue[] }>>([])
+  const [activeTrackId, setActiveTrackId] = useState<string | null>(() => {
+    const def = episode.subtitles?.find((s) => s.isDefault) ?? episode.subtitles?.[0]
+    return def?.id ?? null
+  })
+  const [activeCues, setActiveCues] = useState<SubtitleCue[]>([])
+
+  // Next episode countdown
+  const epIdx = drama.episodes.findIndex((e) => e.id === episode.id)
+  const prevEpisode = epIdx > 0 ? drama.episodes[epIdx - 1] : null
+  const nextEpisode = epIdx >= 0 && epIdx < drama.episodes.length - 1 ? drama.episodes[epIdx + 1] : null
+  const [nextCountdown, setNextCountdown] = useState<number | null>(null)
+
+  const introEndSeconds = episode.introEndSeconds ?? drama.introEndSeconds ?? 0
+  const showSkipIntro =
+    !isIframeMode &&
+    introEndSeconds > 5 &&
+    currentTime >= 1 &&
+    currentTime < introEndSeconds &&
+    duration > introEndSeconds
+
+  // Reset server & subtitle default when episode changes
+  useEffect(() => {
+    setServerIndex(0)
+    setErrorMsg(null)
+    setCurrentTime(0)
+    setDuration(0)
+    setBufferedEnd(0)
+    setNextCountdown(null)
+    setOpenMenu('none')
+    resumedOnceRef.current = null
+    introSkippedRef.current = null
+    const def = episode.subtitles?.find((s) => s.isDefault) ?? episode.subtitles?.[0]
+    setActiveTrackId(def?.id ?? null)
+  }, [episode.id, episode.subtitles])
+
+  // Load subtitle cues whenever activeTrackId changes
+  useEffect(() => {
+    let cancelled = false
+    if (!activeTrackId) {
+      setActiveCues([])
+      return
+    }
+    const localCustom = customTracks.find((t) => t.id === activeTrackId)
+    if (localCustom) {
+      setActiveCues(localCustom.cues)
+      return
+    }
+    const track = episodeTracks.find((t) => t.id === activeTrackId)
+    if (!track) {
+      setActiveCues([])
+      return
+    }
+    loadSubtitleFromUrl(track.url)
+      .then((cues) => {
+        if (!cancelled) setActiveCues(cues)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setActiveCues([])
+          notify('warning', 'تعذر تحميل ملف الترجمة الخارجي')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeTrackId, customTracks, episodeTracks, notify])
+
+  // Attach video source (HLS / MP4 / WebM)
+  useEffect(() => {
+    if (isIframeMode || !activeServer) {
+      setLoading(false)
+      return
+    }
+    const video = videoRef.current
+    if (!video) return
+
+    setLoading(true)
+    setErrorMsg(null)
+    setHlsLevels([])
+    setSelectedLevel(-1)
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy()
+      hlsRef.current = null
+    }
+
+    const isHlsUrl =
+      activeServer.type === 'hls' || activeServer.url.toLowerCase().includes('.m3u8')
+
+    if (isHlsUrl && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+      })
+      hlsRef.current = hls
+      hls.loadSource(activeServer.url)
+      hls.attachMedia(video)
+
+      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+        setLoading(false)
+        const levels = data.levels
+          .map((lvl, idx) => ({
+            index: idx,
+            height: lvl.height || 0,
+            label: lvl.height ? `${lvl.height}p` : `جودة ${idx + 1}`,
+          }))
+          .sort((a, b) => b.height - a.height)
+        setHlsLevels(levels)
+
+        // Apply preferred default quality if available
+        if (settings.defaultQuality !== 'auto' && levels.length > 0) {
+          const wanted = Number.parseInt(settings.defaultQuality, 10)
+          const match = levels.find((l) => l.height === wanted)
+          if (match) {
+            hls.currentLevel = match.index
+            setSelectedLevel(match.index)
+          }
+        }
+      })
+
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (data.fatal) {
+          setLoading(false)
+          setErrorMsg('تعذر تشغيل هذا السيرفر (HLS). جرّب التبديل إلى سيرفر بديل.')
+          hls.destroy()
+        }
+      })
+    } else if (isHlsUrl && video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = activeServer.url
+    } else {
+      video.src = activeServer.url
+    }
+
+    video.playbackRate = playbackRate
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy()
+        hlsRef.current = null
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeServer?.id, activeServer?.url, isIframeMode])
+
+  // Keep playbackRate synced
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackRate
+    }
+  }, [playbackRate])
+
+  // Resume saved progress once metadata is loaded
+  const handleLoadedMetadata = () => {
+    const video = videoRef.current
+    if (!video) return
+    setDuration(video.duration || 0)
+    setLoading(false)
+
+    const saved = watchProgress[drama.id]
+    if (
+      saved &&
+      saved.episodeId === episode.id &&
+      saved.currentTime > 5 &&
+      saved.currentTime < (video.duration || Infinity) - 10 &&
+      resumedOnceRef.current !== episode.id
+    ) {
+      resumedOnceRef.current = episode.id
+      video.currentTime = saved.currentTime
+      setCurrentTime(saved.currentTime)
+      notify('info', `تم استئناف المشاهدة من ${formatTime(saved.currentTime)}`)
+    }
+  }
+
+  // Save progress periodically
+  const lastSaveRef = useRef(0)
+  const handleTimeUpdate = () => {
+    const video = videoRef.current
+    if (!video) return
+    const nowTime = video.currentTime
+    const dur = video.duration || 0
+    setCurrentTime(nowTime)
+    if (dur > 0) setDuration(dur)
+
+    if (video.buffered.length > 0) {
+      setBufferedEnd(video.buffered.end(video.buffered.length - 1))
+    }
+
+    // Optional auto-skip intro
+    if (
+      settings.skipIntroAuto &&
+      introEndSeconds > 5 &&
+      nowTime > 0.5 &&
+      nowTime < introEndSeconds - 1 &&
+      introSkippedRef.current !== episode.id
+    ) {
+      introSkippedRef.current = episode.id
+      video.currentTime = introEndSeconds
+      notify('info', 'تم تخطي المقدمة تلقائياً')
+    }
+
+    if (dur > 0 && nowTime > 2 && Date.now() - lastSaveRef.current > 4000) {
+      lastSaveRef.current = Date.now()
+      saveEpisodeProgress({
+        dramaId: drama.id,
+        episodeId: episode.id,
+        episodeNumber: episode.number,
+        currentTime: nowTime,
+        duration: dur,
+      })
+    }
+  }
+
+  // Handle episode ended -> auto next countdown
+  const handleEnded = () => {
+    setPlaying(false)
+    if (duration > 0) {
+      saveEpisodeProgress({
+        dramaId: drama.id,
+        episodeId: episode.id,
+        episodeNumber: episode.number,
+        currentTime: duration,
+        duration,
+      })
+    }
+    if (nextEpisode && settings.autoPlayNext) {
+      setNextCountdown(5)
+    }
+  }
+
+  useEffect(() => {
+    if (nextCountdown === null) return
+    if (nextCountdown <= 0) {
+      setNextCountdown(null)
+      if (nextEpisode) onSelectEpisode(nextEpisode)
+      return
+    }
+    const timer = window.setTimeout(() => setNextCountdown((c) => (c === null ? null : c - 1)), 1000)
+    return () => window.clearTimeout(timer)
+  }, [nextCountdown, nextEpisode, onSelectEpisode])
+
+  // Auto-hide controls after inactivity
+  const wakeControls = useCallback(() => {
+    setControlsVisible(true)
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
+    hideTimerRef.current = window.setTimeout(() => {
+      if (playing && openMenu === 'none') {
+        setControlsVisible(false)
+      }
+    }, 3200)
+  }, [openMenu, playing])
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current
+    if (!video || isIframeMode) return
+    if (video.paused) {
+      video.play().catch(() => {
+        setErrorMsg('اضغط زر التشغيل لبدء العرض أو بدّل السيرفر.')
+      })
+    } else {
+      video.pause()
+    }
+    wakeControls()
+  }, [isIframeMode, wakeControls])
+
+  const seekBy = useCallback(
+    (delta: number) => {
+      const video = videoRef.current
+      if (!video || !duration) return
+      const next = Math.min(duration, Math.max(0, video.currentTime + delta))
+      video.currentTime = next
+      setCurrentTime(next)
+      wakeControls()
+    },
+    [duration, wakeControls],
+  )
+
+  const toggleMute = useCallback(() => {
+    const video = videoRef.current
+    if (!video) return
+    const nextMuted = !muted
+    video.muted = nextMuted
+    setMuted(nextMuted)
+  }, [muted])
+
+  const handleVolumeChange = (val: number) => {
+    const video = videoRef.current
+    if (!video) return
+    video.volume = val
+    video.muted = val === 0
+    setVolume(val)
+    setMuted(val === 0)
+  }
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current
+    if (!el) return
+    try {
+      if (!document.fullscreenElement) {
+        await el.requestFullscreen()
+      } else {
+        await document.exitFullscreen()
+      }
+    } catch {
+      notify('warning', 'ملء الشاشة غير مدعوم في هذا المتصفح')
+    }
+  }, [notify])
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onFs)
+    return () => document.removeEventListener('fullscreenchange', onFs)
+  }, [])
+
+  const togglePiP = async () => {
+    const video = videoRef.current
+    if (!video) return
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture()
+      } else if (document.pictureInPictureEnabled) {
+        await video.requestPictureInPicture()
+      } else {
+        notify('warning', 'وضع صورة داخل صورة (PiP) غير مدعوم')
+      }
+    } catch {
+      notify('warning', 'تعذر تفعيل وضع PiP الآن')
+    }
+  }
+
+  const handleSelectQuality = (levelIndex: number) => {
+    setSelectedLevel(levelIndex)
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = levelIndex
+    }
+    notify('info', levelIndex === -1 ? 'الجودة: تلقائي' : 'تم تغيير جودة البث')
+  }
+
+  // Handle local SRT/VTT subtitle file upload
+  const handleUploadSubtitle = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    try {
+      const buffer = await file.arrayBuffer()
+      const decoded = decodeSubtitleBuffer(buffer)
+      const cues = parseSubtitles(decoded)
+      if (cues.length === 0) {
+        notify('error', 'الملف لا يحتوي على سطور ترجمة صالحة')
+        return
+      }
+      const id = `custom-sub-${Date.now()}`
+      const format = file.name.toLowerCase().endsWith('.srt') ? 'srt' : 'vtt'
+      setCustomTracks((prev) => [
+        ...prev,
+        {
+          id,
+          label: `${file.name.slice(0, 22)} (محلي)`,
+          lang: 'ar',
+          url: '',
+          format,
+          cues,
+        },
+      ])
+      setActiveTrackId(id)
+      notify('success', `تم تحميل الترجمة العربية (${cues.length} سطر)`)
+    } catch {
+      notify('error', 'تعذر قراءة ملف الترجمة')
+    } finally {
+      e.target.value = ''
+    }
+  }
+
+  // Double-tap left/right gesture handling
+  const handleSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isIframeMode) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const xRatio = (e.clientX - rect.left) / rect.width
+    const side: 'left' | 'right' = xRatio < 0.5 ? 'left' : 'right'
+    const now = Date.now()
+    const prev = lastTapRef.current
+
+    if (prev && prev.side === side && now - prev.time < 300) {
+      // Double tap! In standard video timeline left = -10s, right = +10s
+      const delta = side === 'right' ? 10 : -10
+      seekBy(delta)
+      setDoubleTapFeedback(side)
+      window.setTimeout(() => setDoubleTapFeedback(null), 550)
+      lastTapRef.current = null
+    } else {
+      lastTapRef.current = { time: now, side }
+      togglePlay()
+    }
+  }
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return
+      }
+      if (e.key === ' ') {
+        e.preventDefault()
+        togglePlay()
+      } else if (e.key === 'ArrowRight') {
+        seekBy(10)
+      } else if (e.key === 'ArrowLeft') {
+        seekBy(-10)
+      } else if (e.key.toLowerCase() === 'm') {
+        toggleMute()
+      } else if (e.key.toLowerCase() === 'f') {
+        toggleFullscreen()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [seekBy, toggleFullscreen, toggleMute, togglePlay])
+
+  // Active subtitle cue text for currentTime
+  const activeCueText = useMemo(() => {
+    if (!activeTrackId || activeCues.length === 0) return ''
+    const cue = activeCues.find((c) => currentTime >= c.start && currentTime <= c.end)
+    return cue?.text ?? ''
+  }, [activeCues, activeTrackId, currentTime])
+
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+  const bufferedPct = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0
+  const allTracks = useMemo(() => [...episodeTracks, ...customTracks], [customTracks, episodeTracks])
+
+  return (
+    <div className="space-y-3">
+      {/* Multi-server switcher bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#15151d] p-2.5 sm:px-4">
+        <div className="flex items-center gap-2 text-xs font-bold text-[#a3a3b5]">
+          <Server className="h-4 w-4 text-[#e50914]" />
+          <span>السيرفرات:</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {servers.map((srv, idx) => (
+            <button
+              key={srv.id}
+              type="button"
+              onClick={() => {
+                setServerIndex(idx)
+                setErrorMsg(null)
+              }}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                idx === serverIndex
+                  ? 'bg-[#e50914] text-white shadow-md shadow-[#e50914]/30'
+                  : 'bg-white/6 text-[#d4d4e0] hover:bg-white/12 hover:text-white'
+              }`}
+            >
+              {srv.name}
+            </button>
+          ))}
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl bg-white/6 p-1.5 text-[#a3a3b5] transition hover:bg-white/15 hover:text-white"
+            aria-label="إغلاق المشغل"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Main video stage */}
+      <div
+        ref={containerRef}
+        onMouseMove={wakeControls}
+        onMouseLeave={() => playing && openMenu === 'none' && setControlsVisible(false)}
+        className={`relative w-full overflow-hidden rounded-2xl bg-black shadow-2xl shadow-black/70 ring-1 ring-white/10 ${
+          isFullscreen ? 'h-screen rounded-none' : 'aspect-video'
+        }`}
+      >
+        {isIframeMode && activeServer ? (
+          <iframe
+            title={`${drama.titleAr} - ${episode.titleAr}`}
+            src={
+              activeServer.type === 'youtube'
+                ? toYoutubeEmbedUrl(activeServer.url)
+                : activeServer.url
+            }
+            className="h-full w-full border-0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            allowFullScreen
+          />
+        ) : (
+          <>
+            <video
+              ref={videoRef}
+              playsInline
+              crossOrigin="anonymous"
+              onLoadedMetadata={handleLoadedMetadata}
+              onTimeUpdate={handleTimeUpdate}
+              onPlay={() => setPlaying(true)}
+              onPause={() => {
+                setPlaying(false)
+                if (duration > 0 && currentTime > 2) {
+                  saveEpisodeProgress({
+                    dramaId: drama.id,
+                    episodeId: episode.id,
+                    episodeNumber: episode.number,
+                    currentTime,
+                    duration,
+                  })
+                }
+              }}
+              onWaiting={() => setLoading(true)}
+              onCanPlay={() => setLoading(false)}
+              onEnded={handleEnded}
+              onError={() => {
+                setLoading(false)
+                setErrorMsg('تعذر تحميل الفيديو من هذا السيرفر. يرجى تجربة سيرفر آخر.')
+              }}
+              className="h-full w-full bg-black object-contain"
+            />
+
+            {/* Click / double-tap interaction layer */}
+            <div
+              onClick={handleSurfaceClick}
+              className="absolute inset-0 z-10 cursor-pointer select-none"
+              aria-label="منطقة التحكم بالمشغل"
+            />
+
+            {/* Loading spinner */}
+            {loading && !errorMsg && (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/35">
+                <div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-[#e50914]" />
+              </div>
+            )}
+
+            {/* Double-tap seek feedback */}
+            <AnimatePresence>
+              {doubleTapFeedback && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.7 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 1.2 }}
+                  className={`pointer-events-none absolute top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-full bg-black/65 px-5 py-3 text-white backdrop-blur-md ${
+                    doubleTapFeedback === 'right' ? 'right-8' : 'left-8'
+                  }`}
+                >
+                  {doubleTapFeedback === 'right' ? (
+                    <RotateCw className="h-6 w-6 text-[#f5b301]" />
+                  ) : (
+                    <RotateCcw className="h-6 w-6 text-[#f5b301]" />
+                  )}
+                  <span className="text-xs font-bold">
+                    {doubleTapFeedback === 'right' ? '+10 ث' : '-10 ث'}
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Big center play indicator when paused */}
+            {!playing && !loading && !errorMsg && (
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label="تشغيل الفيديو"
+                className="absolute left-1/2 top-1/2 z-20 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e50914]/90 text-white shadow-2xl shadow-[#e50914]/50 backdrop-blur-md transition hover:scale-110"
+              >
+                <Play className="h-7 w-7 fill-white mr-[-3px]" />
+              </button>
+            )}
+
+            {/* Customizable Arabic Subtitle Overlay */}
+            {activeCueText && !errorMsg && (
+              <div
+                className="pointer-events-none absolute inset-x-4 z-20 flex justify-center transition-all duration-200"
+                style={{
+                  bottom: controlsVisible
+                    ? `${Math.max(88, settings.subtitleStyle.bottomOffset + 28)}px`
+                    : `${settings.subtitleStyle.bottomOffset}px`,
+                }}
+              >
+                <p
+                  dir="rtl"
+                  className="max-w-[90%] whitespace-pre-line rounded-xl px-4 py-1.5 text-center font-bold leading-relaxed shadow-lg"
+                  style={{
+                    fontSize: `${settings.subtitleStyle.fontSize}px`,
+                    color: settings.subtitleStyle.color,
+                    backgroundColor: `rgba(8, 8, 12, ${settings.subtitleStyle.bgOpacity})`,
+                    textShadow: '0 2px 6px rgba(0,0,0,0.85)',
+                  }}
+                >
+                  {activeCueText}
+                </p>
+              </div>
+            )}
+
+            {/* Skip Intro Button */}
+            <AnimatePresence>
+              {showSkipIntro && !errorMsg && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, x: -16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -16 }}
+                  onClick={() => {
+                    if (videoRef.current) {
+                      videoRef.current.currentTime = introEndSeconds
+                      setCurrentTime(introEndSeconds)
+                    }
+                  }}
+                  className="absolute bottom-24 left-4 z-30 flex items-center gap-2 rounded-xl border border-white/25 bg-black/75 px-4 py-2 text-xs font-extrabold text-white shadow-xl backdrop-blur-md transition hover:border-[#f5b301] hover:bg-[#e50914]"
+                >
+                  <FastForward className="h-4 w-4 text-[#f5b301]" />
+                  <span>تخطي المقدمة</span>
+                </motion.button>
+              )}
+            </AnimatePresence>
+
+            {/* Next Episode Auto-Play Countdown Overlay */}
+            <AnimatePresence>
+              {nextCountdown !== null && nextEpisode && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/80 p-6 text-center backdrop-blur-md"
+                >
+                  <p className="text-xs font-bold text-[#f5b301]">التشغيل التلقائي</p>
+                  <h4 className="mt-1 text-lg font-extrabold text-white">
+                    {nextEpisode.titleAr}
+                  </h4>
+                  <p className="mt-2 text-sm text-[#a3a3b5]">
+                    ستبدأ الحلقة التالية خلال{' '}
+                    <span className="font-black text-[#e50914] tabular-nums">{nextCountdown}</span>{' '}
+                    ثوانٍ
+                  </p>
+                  <div className="mt-5 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNextCountdown(null)
+                        onSelectEpisode(nextEpisode)
+                      }}
+                      className="inline-flex items-center gap-2 rounded-full bg-[#e50914] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#ff1f2b]"
+                    >
+                      <Play className="h-4 w-4 fill-white" />
+                      <span>تشغيل الآن</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNextCountdown(null)}
+                      className="rounded-full bg-white/12 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Error state overlay */}
+            {errorMsg && (
+              <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#0b0b0f]/95 p-6 text-center">
+                <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-[#e50914]/15 text-[#e50914]">
+                  <AlertTriangle className="h-7 w-7" />
+                </span>
+                <p className="max-w-md text-sm font-bold text-white">{errorMsg}</p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg(null)
+                      setServerIndex((prev) => (prev + 1) % Math.max(1, servers.length))
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#e50914] px-4 py-2 text-xs font-bold text-white hover:bg-[#ff1f2b]"
+                  >
+                    <Server className="h-3.5 w-3.5" />
+                    <span>تجربة السيرفر التالي</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg(null)
+                      videoRef.current?.load()
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>إعادة المحاولة</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Top info bar */}
+            <div
+              className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent px-4 py-3 transition-opacity duration-300 ${
+                controlsVisible ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
+              <div className="text-right">
+                <p className="text-xs font-bold text-[#f5b301]">{drama.titleAr}</p>
+                <p className="text-sm font-extrabold text-white">{episode.titleAr}</p>
+              </div>
+              <span className="rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-bold text-white/90 backdrop-blur-md">
+                {activeServer?.quality || activeServer?.type.toUpperCase()}
+              </span>
+            </div>
+
+            {/* Bottom controls overlay */}
+            <div
+              className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pb-3 pt-10 transition-opacity duration-300 sm:px-4 ${
+                controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+              }`}
+            >
+              {/* Timeline bar (LTR standard) */}
+              <div
+                className="player-ltr group relative mb-2 flex h-5 cursor-pointer items-center"
+                onMouseMove={(e) => {
+                  if (!duration) return
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+                  setHoverPercent(pct * 100)
+                  setHoverTime(pct * duration)
+                }}
+                onMouseLeave={() => setHoverTime(null)}
+                onClick={(e) => {
+                  if (!duration || !videoRef.current) return
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+                  videoRef.current.currentTime = pct * duration
+                  setCurrentTime(pct * duration)
+                }}
+              >
+                {hoverTime !== null && (
+                  <div
+                    className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-md bg-black/90 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums"
+                    style={{ left: `${hoverPercent}%` }}
+                  >
+                    {formatTime(hoverTime)}
+                  </div>
+                )}
+                <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/20 transition-all group-hover:h-2">
+                  <div
+                    className="absolute inset-y-0 left-0 bg-white/30"
+                    style={{ width: `${bufferedPct}%` }}
+                  />
+                  <div
+                    className="absolute inset-y-0 left-0 bg-[#e50914]"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <div
+                  className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-white bg-[#e50914] shadow-md transition-transform group-hover:scale-125"
+                  style={{ left: `${progressPct}%` }}
+                />
+              </div>
+
+              {/* Control buttons row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-white">
+                {/* Right group (in RTL): play/pause, seek, volume, time */}
+                <div className="flex items-center gap-1 sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={playing ? 'إيقاف مؤقت' : 'تشغيل'}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 transition hover:bg-[#e50914]"
+                  >
+                    {playing ? (
+                      <Pause className="h-4 w-4 fill-white" />
+                    ) : (
+                      <Play className="h-4 w-4 fill-white mr-[-2px]" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => seekBy(10)}
+                    aria-label="تقديم 10 ثوان"
+                    className="hidden h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white sm:flex"
+                    title="تقديم 10 ثوانٍ"
+                  >
+                    <RotateCw className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => seekBy(-10)}
+                    aria-label="ترجيع 10 ثوان"
+                    className="hidden h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white sm:flex"
+                    title="ترجيع 10 ثوانٍ"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                  </button>
+
+                  {/* Volume */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={toggleMute}
+                      aria-label={muted ? 'إلغاء الكتم' : 'كتم الصوت'}
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white"
+                    >
+                      {muted || volume === 0 ? (
+                        <VolumeX className="h-4 w-4 text-[#e50914]" />
+                      ) : (
+                        <Volume2 className="h-4 w-4" />
+                      )}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={muted ? 0 : volume}
+                      onChange={(e) => handleVolumeChange(Number.parseFloat(e.target.value))}
+                      className="sino-range hidden w-16 sm:block"
+                      aria-label="مستوى الصوت"
+                    />
+                  </div>
+
+                  <span className="player-ltr px-1 text-[11px] font-bold text-white/85 tabular-nums sm:text-xs">
+                    {formatTime(currentTime)} / {formatTime(duration)}
+                  </span>
+                </div>
+
+                {/* Left group (in RTL): subtitles, settings, PiP, fullscreen */}
+                <div className="relative flex items-center gap-1 sm:gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu((m) => (m === 'subtitles' ? 'none' : 'subtitles'))}
+                    className={`flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-bold transition ${
+                      openMenu === 'subtitles' || activeTrackId
+                        ? 'bg-[#e50914]/25 text-[#f5b301]'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                    title="إعدادات الترجمة"
+                  >
+                    <Captions className="h-4 w-4" />
+                    <span className="hidden sm:inline">ترجمة</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu((m) => (m === 'settings' ? 'none' : 'settings'))}
+                    className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+                      openMenu === 'settings'
+                        ? 'bg-[#e50914] text-white'
+                        : 'text-white/85 hover:bg-white/15'
+                    }`}
+                    aria-label="إعدادات السرعة والجودة"
+                    title="السرعة والجودة"
+                  >
+                    <Settings2 className="h-4 w-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={togglePiP}
+                    className="hidden h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 sm:flex"
+                    aria-label="وضع صورة داخل صورة"
+                    title="صورة داخل صورة (PiP)"
+                  >
+                    <PictureInPicture2 className="h-4 w-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
+                    aria-label={isFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
+                    title="ملء الشاشة"
+                  >
+                    {isFullscreen ? (
+                      <Minimize className="h-4 w-4" />
+                    ) : (
+                      <Maximize className="h-4 w-4" />
+                    )}
+                  </button>
+
+                  {/* Subtitles Menu Popover */}
+                  {openMenu === 'subtitles' && (
+                    <div className="absolute bottom-11 left-0 z-[60] max-h-[60vh] w-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#15151d]/98 p-3.5 text-right shadow-2xl backdrop-blur-xl">
+                      <div className="mb-2.5 flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-white">الترجمة العربية</span>
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#e50914]/20 px-2 py-1 text-[10px] font-bold text-[#ff7b82] hover:bg-[#e50914]/35"
+                        >
+                          <Upload className="h-3 w-3" />
+                          <span>رفع SRT / VTT</span>
+                        </button>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept=".vtt,.srt,text/vtt"
+                          className="hidden"
+                          onChange={handleUploadSubtitle}
+                        />
+                      </div>
+
+                      <div className="mb-3 space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTrackId(null)}
+                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                            !activeTrackId ? 'bg-white/15 text-white' : 'text-[#a3a3b5] hover:bg-white/5'
+                          }`}
+                        >
+                          <span>إيقاف الترجمة</span>
+                          {!activeTrackId && <Check className="h-3.5 w-3.5 text-[#f5b301]" />}
+                        </button>
+                        {allTracks.map((tr) => (
+                          <button
+                            key={tr.id}
+                            type="button"
+                            onClick={() => setActiveTrackId(tr.id)}
+                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                              activeTrackId === tr.id
+                                ? 'bg-[#e50914]/25 text-white'
+                                : 'text-[#a3a3b5] hover:bg-white/5'
+                            }`}
+                          >
+                            <span className="truncate">{tr.label}</span>
+                            {activeTrackId === tr.id && (
+                              <Check className="h-3.5 w-3.5 shrink-0 text-[#f5b301]" />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="space-y-2.5 border-t border-white/10 pt-2.5 text-[11px]">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#a3a3b5]">حجم الخط</span>
+                          <span className="font-bold text-white tabular-nums">
+                            {settings.subtitleStyle.fontSize}px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={14}
+                          max={34}
+                          value={settings.subtitleStyle.fontSize}
+                          onChange={(e) =>
+                            updateSubtitleStyle({ fontSize: Number.parseInt(e.target.value, 10) })
+                          }
+                          className="sino-range gold-range w-full"
+                        />
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#a3a3b5]">شفافية الخلفية</span>
+                          <span className="font-bold text-white tabular-nums">
+                            {Math.round(settings.subtitleStyle.bgOpacity * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={settings.subtitleStyle.bgOpacity}
+                          onChange={(e) =>
+                            updateSubtitleStyle({ bgOpacity: Number.parseFloat(e.target.value) })
+                          }
+                          className="sino-range gold-range w-full"
+                        />
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#a3a3b5]">موقع الترجمة</span>
+                          <span className="font-bold text-white tabular-nums">
+                            {settings.subtitleStyle.bottomOffset}px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={20}
+                          max={140}
+                          value={settings.subtitleStyle.bottomOffset}
+                          onChange={(e) =>
+                            updateSubtitleStyle({
+                              bottomOffset: Number.parseInt(e.target.value, 10),
+                            })
+                          }
+                          className="sino-range gold-range w-full"
+                        />
+
+                        <div className="flex items-center justify-between pt-1">
+                          <span className="text-[#a3a3b5]">لون النص</span>
+                          <div className="flex items-center gap-1.5">
+                            {SUB_COLORS.map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                onClick={() => updateSubtitleStyle({ color: hex })}
+                                className={`h-5 w-5 rounded-full border-2 transition ${
+                                  settings.subtitleStyle.color === hex
+                                    ? 'scale-110 border-[#e50914]'
+                                    : 'border-white/30'
+                                }`}
+                                style={{ backgroundColor: hex }}
+                                aria-label={`لون ${hex}`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Settings Menu Popover (Speed + Quality + Autoplay) */}
+                  {openMenu === 'settings' && (
+                    <div className="absolute bottom-11 left-0 z-50 w-64 rounded-2xl border border-white/12 bg-[#15151d]/95 p-3.5 text-right shadow-2xl backdrop-blur-xl">
+                      <p className="mb-2 text-xs font-extrabold text-white">سرعة التشغيل</p>
+                      <div className="mb-3 grid grid-cols-3 gap-1.5">
+                        {SPEED_OPTIONS.map((spd) => (
+                          <button
+                            key={spd}
+                            type="button"
+                            onClick={() => setPlaybackRate(spd)}
+                            className={`rounded-lg py-1 text-xs font-bold tabular-nums transition ${
+                              playbackRate === spd
+                                ? 'bg-[#e50914] text-white'
+                                : 'bg-white/6 text-[#a3a3b5] hover:bg-white/12 hover:text-white'
+                            }`}
+                          >
+                            {spd}x
+                          </button>
+                        ))}
+                      </div>
+
+                      <p className="mb-2 text-xs font-extrabold text-white">الجودة</p>
+                      {hlsLevels.length > 0 ? (
+                        <div className="mb-3 flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectQuality(-1)}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                              selectedLevel === -1
+                                ? 'bg-[#f5b301] text-[#0b0b0f]'
+                                : 'bg-white/6 text-[#a3a3b5] hover:bg-white/12'
+                            }`}
+                          >
+                            تلقائي
+                          </button>
+                          {hlsLevels.map((lvl) => (
+                            <button
+                              key={lvl.index}
+                              type="button"
+                              onClick={() => handleSelectQuality(lvl.index)}
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                                selectedLevel === lvl.index
+                                  ? 'bg-[#f5b301] text-[#0b0b0f]'
+                                  : 'bg-white/6 text-[#a3a3b5] hover:bg-white/12'
+                              }`}
+                            >
+                              {lvl.label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mb-3 text-[11px] text-[#a3a3b5]">
+                          {activeServer?.quality || 'جودة أصلية مباشرة'}
+                        </p>
+                      )}
+
+                      <label className="flex cursor-pointer items-center justify-between border-t border-white/10 pt-2.5 text-xs font-semibold text-[#d4d4e0]">
+                        <span>تشغيل الحلقة التالية تلقائياً</span>
+                        <input
+                          type="checkbox"
+                          checked={settings.autoPlayNext}
+                          onChange={(e) => updateSettings({ autoPlayNext: e.target.checked })}
+                          className="h-4 w-4 accent-[#e50914]"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Episode Navigation Footer */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#15151d] px-4 py-3">
+        <button
+          type="button"
+          disabled={!prevEpisode}
+          onClick={() => prevEpisode && onSelectEpisode(prevEpisode)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-white/6 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/12 disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <ChevronRight className="h-4 w-4" />
+          <span>الحلقة السابقة</span>
+        </button>
+
+        <div className="flex items-center gap-2 text-xs font-bold text-[#a3a3b5]">
+          <SkipForward className="h-4 w-4 text-[#f5b301]" />
+          <span className="text-white">{episode.titleAr}</span>
+        </div>
+
+        <button
+          type="button"
+          disabled={!nextEpisode}
+          onClick={() => nextEpisode && onSelectEpisode(nextEpisode)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#e50914] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#ff1f2b] disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <span>الحلقة التالية</span>
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  )
+}

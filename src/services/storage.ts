@@ -1,0 +1,197 @@
+import type {
+  AppDataBackup,
+  AppSettings,
+  Drama,
+  UserComment,
+  UserDramaState,
+  WatchProgress,
+} from '../types'
+
+/**
+ * Storage abstraction layer.
+ * Uses localStorage for structured, fast state and IndexedDB for larger cached payloads (e.g. TMDB responses).
+ * Designed as a clean repository interface so it can be replaced later with Firebase / Supabase
+ * without changing UI components.
+ */
+
+const KEYS = {
+  dramas: 'sinodrama_v1_dramas',
+  userStates: 'sinodrama_v1_user_states',
+  watchProgress: 'sinodrama_v1_watch_progress',
+  comments: 'sinodrama_v1_comments',
+  settings: 'sinodrama_v1_settings',
+  searchHistory: 'sinodrama_v1_search_history',
+} as const
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  autoPlayNext: true,
+  skipIntroAuto: false,
+  defaultQuality: 'auto',
+  tmdbApiKey: '',
+  userName: 'مشاهد سينو دراما',
+  subtitleStyle: {
+    fontSize: 20,
+    color: '#ffffff',
+    bgOpacity: 0.72,
+    bottomOffset: 68,
+  },
+}
+
+function safeRead<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return fallback
+    return JSON.parse(raw) as T
+  } catch (err) {
+    console.warn(`[storage] Failed to read key "${key}":`, err)
+    return fallback
+  }
+}
+
+function safeWrite<T>(key: string, value: T): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+    return true
+  } catch (err) {
+    console.warn(`[storage] Failed to write key "${key}":`, err)
+    return false
+  }
+}
+
+export const storageService = {
+  getDramas(seedFallback: Drama[]): Drama[] {
+    const stored = safeRead<Drama[] | null>(KEYS.dramas, null)
+    if (!stored || !Array.isArray(stored) || stored.length === 0) {
+      return seedFallback
+    }
+    return stored
+  },
+  saveDramas(dramas: Drama[]): boolean {
+    return safeWrite(KEYS.dramas, dramas)
+  },
+
+  getUserStates(seedFallback: Record<string, UserDramaState> = {}): Record<string, UserDramaState> {
+    const stored = safeRead<Record<string, UserDramaState> | null>(KEYS.userStates, null)
+    return stored ?? seedFallback
+  },
+  saveUserStates(states: Record<string, UserDramaState>): boolean {
+    return safeWrite(KEYS.userStates, states)
+  },
+
+  getWatchProgress(seedFallback: Record<string, WatchProgress> = {}): Record<string, WatchProgress> {
+    const stored = safeRead<Record<string, WatchProgress> | null>(KEYS.watchProgress, null)
+    return stored ?? seedFallback
+  },
+  saveWatchProgress(progress: Record<string, WatchProgress>): boolean {
+    return safeWrite(KEYS.watchProgress, progress)
+  },
+
+  getComments(seedFallback: UserComment[] = []): UserComment[] {
+    const stored = safeRead<UserComment[] | null>(KEYS.comments, null)
+    return stored ?? seedFallback
+  },
+  saveComments(comments: UserComment[]): boolean {
+    return safeWrite(KEYS.comments, comments)
+  },
+
+  getSettings(): AppSettings {
+    const stored = safeRead<Partial<AppSettings>>(KEYS.settings, {})
+    return {
+      ...DEFAULT_SETTINGS,
+      ...stored,
+      subtitleStyle: {
+        ...DEFAULT_SETTINGS.subtitleStyle,
+        ...(stored.subtitleStyle ?? {}),
+      },
+    }
+  },
+  saveSettings(settings: AppSettings): boolean {
+    return safeWrite(KEYS.settings, settings)
+  },
+
+  getSearchHistory(): string[] {
+    return safeRead<string[]>(KEYS.searchHistory, [])
+  },
+  saveSearchHistory(history: string[]): boolean {
+    return safeWrite(KEYS.searchHistory, history.slice(0, 8))
+  },
+
+  clearWatchHistory(): void {
+    localStorage.removeItem(KEYS.watchProgress)
+  },
+
+  exportBackup(data: Omit<AppDataBackup, 'version' | 'exportedAt'>): AppDataBackup {
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      ...data,
+    }
+  },
+}
+
+// Lightweight IndexedDB cache store for TMDB metadata & heavy objects
+const DB_NAME = 'sinodrama_cache_db'
+const STORE_NAME = 'kv_cache'
+const DB_VERSION = 1
+
+function openCacheDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'))
+      return
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION)
+    req.onupgradeneeded = () => {
+      const db = req.result
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME)
+      }
+    }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+export const cacheDb = {
+  async get<T>(key: string): Promise<T | null> {
+    try {
+      const db = await openCacheDb()
+      return await new Promise<T | null>((resolve) => {
+        const tx = db.transaction(STORE_NAME, 'readonly')
+        const store = tx.objectStore(STORE_NAME)
+        const req = store.get(key)
+        req.onsuccess = () => resolve((req.result as T | undefined) ?? null)
+        req.onerror = () => resolve(null)
+      })
+    } catch {
+      return null
+    }
+  },
+  async set<T>(key: string, value: T): Promise<void> {
+    try {
+      const db = await openCacheDb()
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        const store = tx.objectStore(STORE_NAME)
+        store.put(value, key)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+      })
+    } catch {
+      // ignore quota/private mode errors silently
+    }
+  },
+  async clear(): Promise<void> {
+    try {
+      const db = await openCacheDb()
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        tx.objectStore(STORE_NAME).clear()
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+      })
+    } catch {
+      // ignore
+    }
+  },
+}
