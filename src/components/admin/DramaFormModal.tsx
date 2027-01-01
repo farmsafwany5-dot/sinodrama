@@ -6,6 +6,7 @@ import {
   FolderOpen,
   HardDrive,
   Layers,
+  Link2,
   Loader2,
   Plus,
   Save,
@@ -33,10 +34,57 @@ function detectVideoSourceType(url: string, fallback: VideoSourceType = 'mp4'): 
   const lower = url.trim().toLowerCase()
   if (!lower) return fallback
   if (lower.includes('.m3u8')) return 'hls'
-  if (lower.includes('youtube.com/') || lower.includes('youtu.be/')) return 'youtube'
+  if (
+    lower.includes('youtube.com/') ||
+    lower.includes('youtube-nocookie.com/') ||
+    lower.includes('youtu.be/')
+  ) {
+    return 'youtube'
+  }
   if (lower.includes('.webm')) return 'webm'
   if (lower.includes('.mp4')) return 'mp4'
   return fallback
+}
+
+interface ParsedBulkLinks {
+  urls: string[]
+  ignoredCount: number
+}
+
+function parseBulkLinksText(raw: string): ParsedBulkLinks {
+  const lines = raw.split(/\r?\n/)
+  const urls: string[] = []
+  let ignoredCount = 0
+
+  for (const originalLine of lines) {
+    const trimmed = originalLine.trim()
+    if (!trimmed) continue
+
+    // Strip leading numbering prefixes like "1. ", "1- ", "01) ", "الحلقة 1: ", "Ep 2 - ", "#3 "
+    const cleaned = trimmed
+      .replace(/^(?:(?:الحلقة|حلقة|ep\.?|episode|#)\s*)?\d+\s*[.):\-–—|]*\s*/iu, '')
+      .trim()
+
+    // Extract full http(s) URL if present (tolerates trailing notes/commas)
+    const urlMatch = cleaned.match(/https?:\/\/[^\s,;"'<>]+/i)
+    if (urlMatch?.[0]) {
+      urls.push(urlMatch[0].replace(/[),;]+$/, ''))
+      continue
+    }
+
+    // Handle bare YouTube URLs without scheme (e.g. youtu.be/xxx or www.youtube.com/watch?v=xxx)
+    const bareYtMatch = cleaned.match(
+      /^(?:www\.|m\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\/[^\s,;"'<>]+/i,
+    )
+    if (bareYtMatch?.[0]) {
+      urls.push(`https://${bareYtMatch[0].replace(/[),;]+$/, '')}`)
+      continue
+    }
+
+    ignoredCount++
+  }
+
+  return { urls, ignoredCount }
 }
 
 function createEmptyEpisode(
@@ -103,13 +151,24 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
   const [tmdbResults, setTmdbResults] = useState<TmdbSearchResult[]>([])
   const [tmdbNotice, setTmdbNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null)
 
-  // Bulk episode generator & local video picker state
+  // Bulk episode generator, bulk link paste & local video picker state
+  const [bulkTab, setBulkTab] = useState<'generate' | 'paste'>('generate')
   const [bulkCount, setBulkCount] = useState<number>(initialDrama?.totalEpisodes || 25)
   const [bulkPrefix, setBulkPrefix] = useState('الحلقة')
   const [bulkDuration, setBulkDuration] = useState(45)
   const [bulkNotice, setBulkNotice] = useState<string | null>(null)
+  const [bulkLinksText, setBulkLinksText] = useState('')
+  const [bulkStartNumber, setBulkStartNumber] = useState<number>(() => {
+    const existing = initialDrama?.episodes ?? []
+    const withUrls = existing.filter((ep) => ep.servers.some((s) => s.url.trim().length > 0))
+    return withUrls.length > 0 ? Math.max(...withUrls.map((e) => e.number)) + 1 : 1
+  })
+  const [bulkOverwriteExisting, setBulkOverwriteExisting] = useState(false)
+  const [bulkLinksNotice, setBulkLinksNotice] = useState<string | null>(null)
   const [uploadingServerId, setUploadingServerId] = useState<string | null>(null)
   const [localFileSizes, setLocalFileSizes] = useState<Record<string, string>>({})
+
+  const parsedBulkLinks = parseBulkLinksText(bulkLinksText)
 
   const toggleGenre = (genre: string) => {
     setGenres((prev) =>
@@ -467,12 +526,7 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
     }
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!titleAr.trim() || !titleEn.trim()) {
-      notify('error', 'يرجى إدخال اسم المسلسل بالعربية والإنجليزية')
-      return
-    }
+  const buildDramaPayload = (epList: Episode[]): Drama => {
     const parsedCast = castText
       .split(',')
       .map((s) => s.trim())
@@ -486,13 +540,13 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
         }
       })
 
-    const saved: Drama = {
+    return {
       id: tempId,
       titleAr: titleAr.trim(),
       titleEn: titleEn.trim(),
       originalTitle: originalTitle.trim() || undefined,
       year: Number(year) || 2026,
-      totalEpisodes: Number(totalEpisodes) || episodes.length,
+      totalEpisodes: Math.max(Number(totalEpisodes) || 0, epList.length),
       status,
       platform,
       rating: Math.min(10, Math.max(0, Math.round((Number(rating) || 8.5) * 10) / 10)),
@@ -507,15 +561,138 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
       isShortDrama,
       introStartSeconds: Math.max(0, Number(introStartSeconds) || 0),
       introEndSeconds: Math.max(0, Number(introEndSeconds) || 0),
-      episodes: episodes.map((ep, idx) => ({
+      episodes: epList.map((ep, idx) => ({
         ...ep,
         number: Number(ep.number) || idx + 1,
         servers: ep.servers.filter((s) => s.url.trim().length > 0),
       })),
       createdAt: initialDrama?.createdAt ?? new Date().toISOString(),
     }
+  }
 
-    onSave(saved)
+  const handleAddBulkLinks = () => {
+    const { urls, ignoredCount } = parseBulkLinksText(bulkLinksText)
+    if (urls.length === 0) {
+      notify('error', 'لم يُعثر على روابط صالحة. الصق رابطاً واحداً في كل سطر.')
+      return
+    }
+
+    const startNum = Math.max(1, Number.parseInt(String(bulkStartNumber), 10) || 1)
+    const prefix = bulkPrefix.trim() || 'الحلقة'
+    const dur = Math.max(1, Number(bulkDuration) || 45)
+
+    const byNumber = new Map<number, Episode>()
+    for (const ep of episodes) {
+      byNumber.set(ep.number, ep)
+    }
+
+    let addedCount = 0
+    let updatedCount = 0
+    let skippedExistingCount = 0
+
+    urls.forEach((url, idx) => {
+      const epNum = startNum + idx
+      const sourceType = detectVideoSourceType(url, 'youtube')
+      const serverName = sourceType === 'youtube' ? 'YouTube' : sourceType === 'hls' ? 'HLS' : 'السيرفر الرئيسي'
+      const existing = byNumber.get(epNum)
+
+      if (!existing) {
+        const epId = `${tempId}-ep-${epNum}-${Math.random().toString(36).slice(2, 6)}`
+        byNumber.set(epNum, {
+          id: epId,
+          number: epNum,
+          titleAr: `${prefix} ${epNum}`,
+          durationMinutes: dur,
+          servers: [
+            {
+              id: `${epId}-s1`,
+              name: serverName,
+              url,
+              type: sourceType,
+              quality: 'HD',
+            },
+          ],
+          subtitles: [],
+        })
+        addedCount++
+        return
+      }
+
+      const hasValidServerUrl = existing.servers.some((s) => s.url.trim().length > 0)
+      if (!hasValidServerUrl) {
+        const firstServer = existing.servers[0]
+        byNumber.set(epNum, {
+          ...existing,
+          servers: [
+            {
+              id: firstServer?.id || `${existing.id}-s1`,
+              name: serverName,
+              url,
+              type: sourceType,
+              quality: firstServer?.quality || 'HD',
+            },
+            ...existing.servers.slice(1),
+          ],
+        })
+        addedCount++
+      } else if (bulkOverwriteExisting) {
+        const firstServer = existing.servers[0]
+        byNumber.set(epNum, {
+          ...existing,
+          servers: [
+            {
+              id: firstServer?.id || `${existing.id}-s1`,
+              name: serverName,
+              url,
+              type: sourceType,
+              quality: firstServer?.quality || 'HD',
+            },
+            ...existing.servers.slice(1),
+          ],
+        })
+        updatedCount++
+      } else {
+        skippedExistingCount++
+      }
+    })
+
+    const sorted = Array.from(byNumber.values()).sort((a, b) => a.number - b.number)
+    setEpisodes(sorted)
+    setTotalEpisodes((prev) => Math.max(prev, sorted.length, startNum + urls.length - 1))
+    setBulkLinksText('')
+    setBulkStartNumber(startNum + urls.length)
+
+    const totalApplied = addedCount + updatedCount
+    const ignoredNote = ignoredCount > 0 ? ` · تم تجاهل ${ignoredCount} سطر بدون رابط` : ''
+    const skippedNote =
+      skippedExistingCount > 0 ? ` · تم الإبقاء على ${skippedExistingCount} حلقة موجودة` : ''
+
+    if (initialDrama && titleAr.trim() && titleEn.trim() && totalApplied > 0) {
+      onSave(buildDramaPayload(sorted))
+      setBulkLinksNotice(
+        `تمت إضافة وحفظ ${totalApplied} حلقة بنجاح (من ${startNum} إلى ${startNum + urls.length - 1})${ignoredNote}${skippedNote}.`,
+      )
+      notify('success', `تمت إضافة وحفظ ${totalApplied} حلقة بنجاح`)
+    } else if (totalApplied > 0) {
+      setBulkLinksNotice(
+        `تمت إضافة ${totalApplied} حلقة (من ${startNum} إلى ${startNum + urls.length - 1})${ignoredNote}${skippedNote}. اضغط «حفظ الكل» لحفظ المسلسل.`,
+      )
+      notify('success', `تمت إضافة ${totalApplied} حلقة بنجاح`)
+    } else {
+      setBulkLinksNotice(
+        `لم تتغير الحلقات لأن الأرقام من ${startNum} إلى ${startNum + urls.length - 1} تحتوي على روابط مسبقاً. فعّل خيار استبدال الروابط أو غيّر رقم البداية.`,
+      )
+      notify('info', 'جميع الأرقام المحددة تحتوي على روابط مسبقاً')
+    }
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!titleAr.trim() || !titleEn.trim()) {
+      notify('error', 'يرجى إدخال اسم المسلسل بالعربية والإنجليزية')
+      return
+    }
+    onSave(buildDramaPayload(episodes))
     onClose()
   }
 
@@ -845,6 +1022,18 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setBulkTab('paste')}
+                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    bulkTab === 'paste'
+                      ? 'bg-[#f5b301] text-[#0b0b0f] shadow-md shadow-[#f5b301]/25'
+                      : 'border border-[#f5b301]/35 bg-[#f5b301]/12 text-[#f5b301] hover:bg-[#f5b301]/25'
+                  }`}
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  <span>إضافة جماعية للروابط</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     setEpisodes((prev) => [
                       ...prev,
@@ -871,14 +1060,37 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
               </div>
             </div>
 
-            {/* Bulk Episode Generator */}
+            {/* Bulk Tools: Tabbed Generator & Bulk URL Importer */}
             <div className="rounded-2xl border border-sky-500/25 bg-sky-500/6 p-3.5">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <p className="flex items-center gap-1.5 text-xs font-extrabold text-sky-300">
-                  <Layers className="h-4 w-4" />
-                  توليد حلقات تلقائياً
-                </p>
-                {episodes.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-xl border border-white/10 bg-[#0b0b0f]/75 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setBulkTab('generate')}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-extrabold transition ${
+                      bulkTab === 'generate'
+                        ? 'bg-sky-500 text-[#0b0b0f]'
+                        : 'text-[#a3a3b5] hover:text-white'
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>توليد حلقات تلقائياً</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkTab('paste')}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-extrabold transition ${
+                      bulkTab === 'paste'
+                        ? 'bg-[#f5b301] text-[#0b0b0f]'
+                        : 'text-[#a3a3b5] hover:text-white'
+                    }`}
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    <span>إضافة جماعية للروابط</span>
+                  </button>
+                </div>
+
+                {bulkTab === 'generate' && episodes.length > 0 && (
                   <button
                     type="button"
                     onClick={() => handleGenerateEpisodes(true)}
@@ -889,62 +1101,182 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-12 sm:items-end">
-                <label className="space-y-1 text-[11px] sm:col-span-3">
-                  <span className="font-bold text-[#d4d4e0]">عدد الحلقات</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={200}
-                    value={bulkCount}
-                    onChange={(e) =>
-                      setBulkCount(Math.min(200, Math.max(1, Number.parseInt(e.target.value, 10) || 1)))
-                    }
-                    className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
-                  />
-                </label>
+              {bulkTab === 'generate' ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-12 sm:items-end">
+                    <label className="space-y-1 text-[11px] sm:col-span-3">
+                      <span className="font-bold text-[#d4d4e0]">عدد الحلقات</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={200}
+                        value={bulkCount}
+                        onChange={(e) =>
+                          setBulkCount(Math.min(200, Math.max(1, Number.parseInt(e.target.value, 10) || 1)))
+                        }
+                        className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
+                      />
+                    </label>
 
-                <label className="space-y-1 text-[11px] sm:col-span-3">
-                  <span className="font-bold text-[#d4d4e0]">المدة (دقيقة)</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={300}
-                    value={bulkDuration}
-                    onChange={(e) => setBulkDuration(Math.max(1, Number.parseInt(e.target.value, 10) || 45))}
-                    className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
-                  />
-                </label>
+                    <label className="space-y-1 text-[11px] sm:col-span-3">
+                      <span className="font-bold text-[#d4d4e0]">المدة (دقيقة)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={300}
+                        value={bulkDuration}
+                        onChange={(e) => setBulkDuration(Math.max(1, Number.parseInt(e.target.value, 10) || 45))}
+                        className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
+                      />
+                    </label>
 
-                <label className="col-span-2 space-y-1 text-[11px] sm:col-span-3">
-                  <span className="font-bold text-[#d4d4e0]">بادئة العنوان</span>
-                  <input
-                    type="text"
-                    value={bulkPrefix}
-                    onChange={(e) => setBulkPrefix(e.target.value)}
-                    placeholder="الحلقة"
-                    className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
-                  />
-                </label>
+                    <label className="col-span-2 space-y-1 text-[11px] sm:col-span-3">
+                      <span className="font-bold text-[#d4d4e0]">بادئة العنوان</span>
+                      <input
+                        type="text"
+                        value={bulkPrefix}
+                        onChange={(e) => setBulkPrefix(e.target.value)}
+                        placeholder="الحلقة"
+                        className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
+                      />
+                    </label>
 
-                <button
-                  type="button"
-                  onClick={() => handleGenerateEpisodes(false)}
-                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-extrabold text-[#0b0b0f] transition hover:bg-sky-400 sm:col-span-3"
-                >
-                  <Layers className="h-3.5 w-3.5" />
-                  <span>توليد (1–{bulkCount})</span>
-                </button>
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateEpisodes(false)}
+                      className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-extrabold text-[#0b0b0f] transition hover:bg-sky-400 sm:col-span-3"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      <span>توليد (1–{bulkCount})</span>
+                    </button>
+                  </div>
 
-              <p className="mt-2 text-[10px] leading-relaxed text-[#a3a3b5]">
-                يُنشئ الحلقات الناقصة من 1 إلى {bulkCount} دون حذف روابطك السابقة. يمكنك لصق رابط الفيديو أو اختيار ملف مباشر من جهازك لكل حلقة (تُحفظ الملفات المحلية في ذاكرة هذا الجهاز فقط).
-              </p>
+                  <p className="mt-2 text-[10px] leading-relaxed text-[#a3a3b5]">
+                    يُنشئ الحلقات الناقصة من 1 إلى {bulkCount} دون حذف روابطك السابقة. يمكنك لصق رابط الفيديو أو اختيار ملف مباشر من جهازك لكل حلقة (تُحفظ الملفات المحلية في ذاكرة هذا الجهاز فقط).
+                  </p>
 
-              {bulkNotice && (
-                <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-200">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  <span>{bulkNotice}</span>
+                  {bulkNotice && (
+                    <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-200">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span>{bulkNotice}</span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-12 sm:items-end">
+                    <label className="space-y-1 text-[11px] sm:col-span-4">
+                      <span className="font-bold text-[#d4d4e0]">بداية ترقيم الحلقات</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={2000}
+                        value={bulkStartNumber}
+                        onChange={(e) =>
+                          setBulkStartNumber(Math.max(1, Number.parseInt(e.target.value, 10) || 1))
+                        }
+                        className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs font-bold text-white focus:border-[#f5b301] focus:outline-none"
+                      />
+                    </label>
+
+                    <label className="space-y-1 text-[11px] sm:col-span-4">
+                      <span className="font-bold text-[#d4d4e0]">المدة (دقيقة)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={300}
+                        value={bulkDuration}
+                        onChange={(e) => setBulkDuration(Math.max(1, Number.parseInt(e.target.value, 10) || 45))}
+                        className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs font-bold text-white focus:border-[#f5b301] focus:outline-none"
+                      />
+                    </label>
+
+                    <label className="col-span-2 space-y-1 text-[11px] sm:col-span-4">
+                      <span className="font-bold text-[#d4d4e0]">بادئة العنوان</span>
+                      <input
+                        type="text"
+                        value={bulkPrefix}
+                        onChange={(e) => setBulkPrefix(e.target.value)}
+                        placeholder="الحلقة"
+                        className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2 text-xs text-white focus:border-[#f5b301] focus:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-[#d4d4e0]">
+                        الصق روابط YouTube أو الفيديو (رابط واحد في كل سطر)
+                      </span>
+                      {bulkLinksText.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBulkLinksText('')
+                            setBulkLinksNotice(null)
+                          }}
+                          className="text-[10px] font-bold text-rose-300 hover:underline"
+                        >
+                          مسح النص
+                        </button>
+                      )}
+                    </div>
+                    <textarea
+                      dir="ltr"
+                      rows={6}
+                      value={bulkLinksText}
+                      onChange={(e) => setBulkLinksText(e.target.value)}
+                      placeholder={'1. https://youtu.be/VIDEO_ID_1\n2- https://www.youtube.com/watch?v=VIDEO_ID_2\nhttps://www.youtube.com/watch?v=VIDEO_ID_3'}
+                      className="w-full resize-y rounded-xl border border-white/12 bg-[#0b0b0f] p-3 text-left font-mono text-xs leading-relaxed text-white placeholder:text-[#6b6b80] focus:border-[#f5b301] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <label className="flex cursor-pointer items-center gap-2 text-[#d4d4e0]">
+                      <input
+                        type="checkbox"
+                        checked={bulkOverwriteExisting}
+                        onChange={(e) => setBulkOverwriteExisting(e.target.checked)}
+                        className="h-4 w-4 accent-[#f5b301]"
+                      />
+                      <span>استبدال الروابط إن كانت الحلقة موجودة بنفس الرقم</span>
+                    </label>
+
+                    {parsedBulkLinks.urls.length > 0 && (
+                      <span className="rounded-full bg-[#f5b301]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#f5b301]">
+                        تم التعرف على {parsedBulkLinks.urls.length} رابط (
+                        {bulkStartNumber}–{bulkStartNumber + parsedBulkLinks.urls.length - 1})
+                        {parsedBulkLinks.ignoredCount > 0 &&
+                          ` · تجاهل ${parsedBulkLinks.ignoredCount}`}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAddBulkLinks}
+                      disabled={parsedBulkLinks.urls.length === 0}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#f5b301] px-4 py-2.5 text-xs font-extrabold text-[#0b0b0f] shadow-md shadow-[#f5b301]/20 transition hover:bg-[#ffcf4a] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>
+                        إضافة جميع الحلقات
+                        {parsedBulkLinks.urls.length > 0 ? ` (${parsedBulkLinks.urls.length})` : ''}
+                      </span>
+                    </button>
+                  </div>
+
+                  <p className="text-[10px] leading-relaxed text-[#a3a3b5]">
+                    يتم تنظيف الأرقام والمسافات تلقائياً مثل <code>1. </code> أو <code>1- </code> وتحويل كل سطر إلى حلقة مرقمة بالترتيب. عند تعديل مسلسل موجود تُحفظ الحلقات فوراً في التطبيق وFirestore.
+                  </p>
+
+                  {bulkLinksNotice && (
+                    <div className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-200">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span>{bulkLinksNotice}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
