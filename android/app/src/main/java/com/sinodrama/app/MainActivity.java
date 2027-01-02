@@ -1,4 +1,4 @@
-package app.sinodrama.cdrama;
+package com.sinodrama.app;
 
 import android.content.res.Configuration;
 import android.os.Build;

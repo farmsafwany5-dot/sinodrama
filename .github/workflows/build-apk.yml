@@ -1,0 +1,87 @@
+name: Build SinoDrama APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app (Vite + PWA)
+        run: npm run build
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK to SinoDrama.apk
+        run: |
+          SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          OUT="android/app/build/outputs/apk/debug/SinoDrama.apk"
+          if [ ! -f "$SRC" ]; then
+            echo "ERROR: app-debug.apk not found at $SRC"
+            ls -la android/app/build/outputs/apk/debug/
+            exit 1
+          fi
+          mv "$SRC" "$OUT"
+          ls -lh "$OUT"
+
+      - name: Upload SinoDrama.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SinoDrama-APK
+          path: android/app/build/outputs/apk/debug/SinoDrama.apk
+          retention-days: 30
+
+      - name: Update latest tag to current commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -fa latest -m "Latest SinoDrama APK (${{ github.sha }})"
+          git push origin latest --force
+
+      - name: Publish latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "سينو دراما — أحدث نسخة APK"
+          body: |
+            أحدث نسخة **SinoDrama.apk** تم بناؤها تلقائياً من الفرع `main` عبر GitHub Actions.
+
+            - **رقم الالتزام:** `${{ github.sha }}`
+            - **معرّف الحزمة:** `com.sinodrama.app`
+            - **رابط التحميل المباشر:** [SinoDrama.apk](https://github.com/${{ github.repository }}/releases/download/latest/SinoDrama.apk)
+          files: android/app/build/outputs/apk/debug/SinoDrama.apk
+          make_latest: "true"
+          draft: false
+          prerelease: false

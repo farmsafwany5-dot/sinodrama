@@ -1,7 +1,7 @@
 // Capacitor configuration — ready to convert SinoDrama to an Android APK
 // See README.md for step-by-step Capacitor build instructions.
 const config = {
-  appId: 'app.sinodrama.cdrama',
+  appId: 'com.sinodrama.app',
   appName: 'سينو دراما',
   webDir: 'dist',
   server: {
