@@ -72,12 +72,18 @@ export function getRelatedDramas(drama: Drama, allDramas: Drama[]): Drama[] {
 const ARABIC_CHAR_RE = /[\u0600-\u06ff]/
 const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/
 
+const KNOWN_ARABIC_TITLES: Record<string, string> = {
+  'fall in love': 'الوقوع في الحب',
+  '一见倾心': 'الوقوع في الحب',
+}
+
 /**
  * Title display priority:
  * 1. Arabic title (titleAr containing Arabic letters, or non-CJK when titleEn is empty)
- * 2. English title (titleEn)
- * 3. Raw titleAr
- * 4. Original title
+ * 2. Known Arabic title fallback when titleAr is missing or contains CJK only (keeps English as subtitle)
+ * 3. English title (titleEn)
+ * 4. Raw titleAr
+ * 5. Original title
  */
 export function getDisplayTitle(
   drama: Pick<Drama, 'titleAr' | 'titleEn' | 'originalTitle'>,
@@ -88,6 +94,11 @@ export function getDisplayTitle(
 
   if (ar && ARABIC_CHAR_RE.test(ar)) return ar
   if (ar && !CJK_CHAR_RE.test(ar)) return ar
+  const knownFallback =
+    KNOWN_ARABIC_TITLES[en.toLowerCase()] ||
+    KNOWN_ARABIC_TITLES[orig] ||
+    KNOWN_ARABIC_TITLES[ar]
+  if (knownFallback) return knownFallback
   if (en && !CJK_CHAR_RE.test(en)) return en
   if (en) return en
   if (ar) return ar

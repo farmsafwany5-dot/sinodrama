@@ -61,9 +61,9 @@ export function SmartImage({
 
   return (
     <div className={`relative overflow-hidden bg-[#1a1a24] ${aspectClass}`}>
-      {!isLoaded && (
+      {!isLoaded && !priority && (
         <div
-          className="absolute inset-0 bg-[#1a1a24] skeleton-shimmer opacity-70"
+          className="absolute inset-0 bg-[#1a1a24] skeleton-shimmer"
           aria-hidden="true"
         />
       )}
@@ -72,7 +72,7 @@ export function SmartImage({
         src={resolvedSrc}
         alt={alt}
         loading={priority ? 'eager' : 'lazy'}
-        decoding="async"
+        decoding={priority ? 'sync' : 'async'}
         onLoad={() => {
           if (cleanSrc && !errored) {
             loadedImageUrls.add(cleanSrc)
@@ -83,7 +83,7 @@ export function SmartImage({
           setErroredSrc(cleanSrc)
         }}
         className={`h-full w-full object-cover transition-opacity duration-150 ${
-          isLoaded ? 'opacity-100' : 'opacity-0'
+          isLoaded || priority ? 'opacity-100' : 'opacity-0'
         } ${className}`}
       />
     </div>

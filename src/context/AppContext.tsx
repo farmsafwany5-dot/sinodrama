@@ -142,6 +142,8 @@ interface AppContextValue {
   clearTmdbCache: () => Promise<void>
 
   // Toasts & Confirm Dialog
+  isPlayerOpen: boolean
+  setPlayerOpen: (open: boolean) => void
   notify: (type: ToastMessage['type'], title: string, description?: string) => void
   dismissToast: (id: string) => void
   clearToasts: () => void
@@ -286,6 +288,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
   const [nav, setNav] = useState<NavigationState>(() => parseHashToNav())
   const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const [isPlayerOpen, setPlayerOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [firestoreStatus, setFirestoreStatus] = useState<FirestoreSyncStatus>('connecting')
   const [firestoreError, setFirestoreError] = useState<string | null>(null)
@@ -1142,6 +1145,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       importPersonalBackup,
       mergeDramas,
       clearTmdbCache,
+      isPlayerOpen,
+      setPlayerOpen,
       notify,
       dismissToast,
       clearToasts,
@@ -1172,6 +1177,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getUserState,
       importBackup,
       importPersonalBackup,
+      isPlayerOpen,
       likedCharacterIds,
       markEpisodeWatched,
       mergeDramas,

@@ -712,7 +712,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
             </h2>
             <p className="mb-5 text-sm leading-7 text-[#d4d4e0]">{drama.synopsis}</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <DetailRow label="العنوان العربي" value={drama.titleAr} />
+              <DetailRow label="العنوان العربي" value={displayTitle} />
               <DetailRow label="العنوان الإنجليزي" value={drama.titleEn} />
               {drama.originalTitle && (
                 <DetailRow label="الاسم الأصلي" value={drama.originalTitle} />

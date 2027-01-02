@@ -112,6 +112,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     updateSettings,
     notify,
     clearToasts,
+    setPlayerOpen,
   } = useApp()
 
   const displayTitle = getDisplayTitle(drama)
@@ -1006,10 +1007,12 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   }, [clearToasts, onClose, unlockOrientationSafely])
 
   useEffect(() => {
+    setPlayerOpen(true)
     return () => {
+      setPlayerOpen(false)
       clearToasts()
     }
-  }, [clearToasts])
+  }, [clearToasts, setPlayerOpen])
 
   useEffect(() => {
     const onFs = () => {

@@ -37,10 +37,10 @@ export function HeroSlider({ dramas }: HeroSliderProps) {
       <AnimatePresence mode="wait">
         <motion.div
           key={current.id}
-          initial={{ opacity: 0.2, scale: 1.04 }}
+          initial={{ opacity: 0.85, scale: 1.01 }}
           animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0.2 }}
-          transition={{ duration: 0.65, ease: 'easeOut' }}
+          exit={{ opacity: 0.6 }}
+          transition={{ duration: 0.15, ease: 'easeOut' }}
           className="absolute inset-0"
         >
           <SmartImage
@@ -62,10 +62,10 @@ export function HeroSlider({ dramas }: HeroSliderProps) {
         <AnimatePresence mode="wait">
           <motion.div
             key={current.id}
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0.7, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.4 }}
+            exit={{ opacity: 0.4, y: -6 }}
+            transition={{ duration: 0.15 }}
             className="max-w-2xl text-right"
           >
             {/* Meta line */}

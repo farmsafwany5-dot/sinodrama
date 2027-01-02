@@ -17,12 +17,16 @@ const COLOR_MAP = {
 }
 
 export function ToastContainer() {
-  const { toasts, dismissToast } = useApp()
+  const { toasts, dismissToast, isPlayerOpen } = useApp()
 
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 top-0 z-[10050] flex flex-col items-center gap-2 pt-[max(env(safe-area-inset-top,0px),0.75rem)] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2"
+      className={`pointer-events-none fixed inset-x-3 z-[10050] flex flex-col items-center gap-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 ${
+        isPlayerOpen
+          ? 'top-[max(calc(env(safe-area-inset-top,0px)+5.75rem),5.75rem)] sm:top-[max(calc(env(safe-area-inset-top,0px)+4.25rem),4.25rem)]'
+          : 'top-0 pt-[max(env(safe-area-inset-top,0px),0.75rem)]'
+      }`}
     >
       <AnimatePresence>
         {toasts.map((toast) => {
@@ -30,10 +34,10 @@ export function ToastContainer() {
           return (
             <motion.div
               key={toast.id}
-              initial={{ opacity: 0, y: -14, scale: 0.96 }}
+              initial={{ opacity: 0, y: -10, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.96 }}
-              transition={{ duration: 0.2 }}
+              exit={{ opacity: 0, y: -8, scale: 0.96 }}
+              transition={{ duration: 0.15 }}
               className="pointer-events-auto flex w-full max-w-md items-start gap-2.5 rounded-2xl border border-white/15 bg-black/85 px-4 py-2.5 text-white shadow-2xl shadow-black/70 backdrop-blur-md"
             >
               <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${COLOR_MAP[toast.type]}`} />

@@ -397,7 +397,7 @@ export function SettingsAdminPage() {
           </label>
         </div>
 
-        <div className="mt-4 max-w-2xl space-y-2.5 border-t border-white/8 pt-4">
+        <div className="mt-4 max-w-xl space-y-2.5 border-t border-white/8 pt-4">
           <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-white/6 bg-[#0b0b0f]/55 px-4 py-3 text-sm font-semibold text-[#d4d4e0] transition hover:border-white/15">
             <div className="min-w-0 flex-1">
               <p className="font-bold text-white">التشغيل التلقائي للحلقة التالية</p>
@@ -432,7 +432,7 @@ export function SettingsAdminPage() {
             />
             <span
               aria-hidden="true"
-              className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition-colors after:absolute after:right-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-[#f5b301] peer-checked:after:-translate-x-5"
+              className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition-colors after:absolute after:right-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-[#e50914] peer-checked:after:-translate-x-5"
             />
           </label>
         </div>
