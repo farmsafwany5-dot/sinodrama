@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#06060a" />
+    <title>سينو دراما — تحميل تطبيق الأندرويد (APK) | عالم الدراما الصينية</title>
+    <meta
+      name="description"
+      content="حمّل تطبيق سينو دراما للأندرويد مجاناً واستمتع بمشاهدة الدراما الصينية بجودة عالية وترجمة عربية مخصصة (.srt و .vtt) وواجهة ليلية فاخرة."
+    />
+
+    <!-- Favicon & App Icons -->
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+
+    <!-- Open Graph (Telegram / WhatsApp / Facebook) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ar_AR" />
+    <meta property="og:site_name" content="سينو دراما" />
+    <meta
+      property="og:title"
+      content="سينو دراما — عالم الدراما الصينية بين يديك"
+    />
+    <meta
+      property="og:description"
+      content="حمّل أحدث إصدار من تطبيق سينو دراما للأندرويد (APK) مجاناً مع ترجمة عربية مخصصة، مشغل متطور، وتخطي تلقائي للمقدمة."
+    />
+    <meta
+      property="og:image"
+      content="https://raw.githubusercontent.com/farmsafwany5-dot/sinodrama/main/public/icon.png"
+    />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="سينو دراما — تحميل تطبيق الأندرويد (APK)"
+    />
+    <meta
+      name="twitter:description"
+      content="شاهد الدراما الصينية بواجهة عربية ليلية فاخرة، ترجمة مخصصة، وحفظ تلقائي لسجل المشاهدة."
+    />
+    <meta
+      name="twitter:image"
+      content="https://raw.githubusercontent.com/farmsafwany5-dot/sinodrama/main/public/icon.png"
+    />
+
+    <!-- Google Fonts: Cairo & Tajawal -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- Ambient Cinematic Backdrop -->
+    <div class="ambient-bg" aria-hidden="true">
+      <div class="glow glow-gold-top"></div>
+      <div class="glow glow-burgundy"></div>
+      <div class="glow glow-gold-bottom"></div>
+      <div class="pattern-overlay"></div>
+      <div class="embers">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+
+    <!-- Navbar -->
+    <header class="navbar" id="navbar">
+      <div class="container nav-inner">
+        <a href="#top" class="brand" aria-label="سينو دراما - الرئيسية">
+          <span class="brand-icon-wrap">
+            <img
+              src="./icon.png"
+              alt="شعار سينو دراما"
+              class="brand-icon"
+              width="40"
+              height="40"
+            />
+          </span>
+          <span class="brand-text">
+            <span class="brand-name">سينو دراما</span>
+            <span class="brand-sub">SINO DRAMA</span>
+          </span>
+        </a>
+
+        <nav class="nav-links" aria-label="التنقل السريع">
+          <a href="#features">المميزات</a>
+          <a href="#install">طريقة التثبيت</a>
+          <a href="#faq">الأسئلة الشائعة</a>
+        </nav>
+
+        <div class="nav-actions">
+          <a
+            href="https://github.com/farmsafwany5-dot/sinodrama/releases/latest/download/SinoDrama.apk"
+            class="btn-nav-apk"
+            data-apk-link
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 16a1 1 0 0 1-.71-.29l-4.5-4.5a1 1 0 1 1 1.42-1.42L11 12.59V4a1 1 0 0 1 2 0v8.59l2.79-2.8a1 1 0 1 1 1.42 1.42l-4.5 4.5A1 1 0 0 1 12 16Zm-7 4a1 1 0 0 1 0-2h14a1 1 0 0 1 0 2H5Z"
+              />
+            </svg>
+            <span>تحميل APK</span>
+          </a>
+
+          <button
+            type="button"
+            class="menu-toggle"
+            id="menuToggle"
+            aria-label="فتح القائمة"
+            aria-expanded="false"
+            aria-controls="mobileDrawer"
+          >
+            <span></span><span></span><span></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Quick Menu -->
+      <div class="mobile-drawer" id="mobileDrawer" hidden>
+        <a href="#features">المميزات</a>
+        <a href="#install">طريقة التثبيت</a>
+        <a href="#faq">الأسئلة الشائعة</a>
+        <a
+          href="https://github.com/farmsafwany5-dot/sinodrama/releases/latest/download/SinoDrama.apk"
+          class="drawer-cta"
+          data-apk-link
+        >
+          تحميل للأندرويد (APK)
+        </a>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- Hero Section -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <!-- Hero Text -->
+          <div class="hero-content reveal">
+            <div class="release-badge" id="releaseBadge">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span id="releaseBadgeText">جاري جلب بيانات أحدث إصدار…</span>
+            </div>
+
+            <h1 class="hero-title">
+              <span class="gold-text">سينو دراما</span>
+              <span class="title-line">عالم الدراما الصينية بين يديك</span>
+            </h1>
+
+            <p class="hero-desc">
+              تجربة مشاهدة سينمائية فاخرة باللغة العربية لأحدث روائع الدراما الصينية،
+              مع ترجمة عربية مخصصة ومشغّل متطور مصمّم خصيصاً لهاتفك.
+            </p>
+
+            <div class="hero-cta-group">
+              <div class="primary-cta-wrap">
+                <a
+                  href="https://github.com/farmsafwany5-dot/sinodrama/releases/latest/download/SinoDrama.apk"
+                  class="btn-primary"
+                  id="heroApkBtn"
+                  data-apk-link
+                >
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M17.52 9.48a1 1 0 0 0-.29-.71l-.02-.02a.99.99 0 0 0-1.42 0L13 11.54V4a1 1 0 1 0-2 0v7.54L8.21 8.75a1 1 0 0 0-1.42 1.42l4.5 4.5a1 1 0 0 0 1.42 0l4.5-4.5c.2-.19.31-.44.31-.69ZM5 18a1 1 0 0 0 0 2h14a1 1 0 0 0 0-2H5Z"
+                    />
+                  </svg>
+                  <span>تحميل للأندرويد (APK)</span>
+                </a>
+                <p class="apk-meta" id="apkMeta">
+                  تحميل مباشر من GitHub Releases · مجاني بالكامل
+                </p>
+              </div>
+
+              <a
+                href="https://sinodrama-46390023677.europe-west2.run.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn-secondary"
+                id="webAppBtn"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 0a15 15 0 0 0 0 20m0-20a15 15 0 0 1 0 20M2 12h20"
+                  />
+                </svg>
+                <span>فتح نسخة الويب (PWA)</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Phone Mockup -->
+          <div class="hero-visual reveal reveal-delay-1" aria-label="معاينة واجهة تطبيق سينو دراما على الهاتف">
+            <div class="lantern-halo" aria-hidden="true"></div>
+            <div class="phone-frame">
+              <div class="phone-notch" aria-hidden="true"></div>
+              <div class="phone-screen">
+                <!-- App Mock Header -->
+                <div class="mock-header">
+                  <div class="mock-brand">
+                    <img src="./icon.png" alt="" width="24" height="24" />
+                    <span>سينو دراما</span>
+                  </div>
+                  <div class="mock-search-dot" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="14" height="14">
+                      <path
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        d="m21 21-4.35-4.35M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z"
+                      />
+                    </svg>
+                  </div>
+                </div>
+
+                <!-- Featured Hero Card -->
+                <div class="mock-hero-card">
+                  <img
+                    src="./assets/blue-moon.jpg"
+                    alt="معاينة مسلسل ظل القمر الأزرق"
+                    loading="eager"
+                  />
+                  <div class="mock-hero-overlay">
+                    <span class="mock-tag">مستمر · 9.6 ★</span>
+                    <h3>ظل القمر الأزرق</h3>
+                    <p>فانتازيا · رومانسي · 2025</p>
+                    <div class="mock-play-pill">
+                      <svg viewBox="0 0 24 24" width="12" height="12">
+                        <path fill="currentColor" d="M8 5v14l11-7z" />
+                      </svg>
+                      <span>شاهد الآن</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Continue Watching Strip -->
+                <div class="mock-continue">
+                  <div class="mock-continue-top">
+                    <span>أكمل المشاهدة</span>
+                    <span class="mock-gold">64%</span>
+                  </div>
+                  <div class="mock-progress">
+                    <span style="width: 64%"></span>
+                  </div>
+                </div>
+
+                <!-- Poster Cards Row -->
+                <div class="mock-section-title">أحدث الإضافات</div>
+                <div class="mock-grid">
+                  <div class="mock-card">
+                    <img
+                      src="./assets/golden-empress.jpg"
+                      alt="معاينة الإمبراطورة الذهبية"
+                      loading="eager"
+                    />
+                    <span class="mock-rating">9.4</span>
+                    <p>الإمبراطورة الذهبية</p>
+                  </div>
+                  <div class="mock-card">
+                    <img
+                      src="./assets/wind-blade.jpg"
+                      alt="معاينة سيف الرياح"
+                      loading="eager"
+                    />
+                    <span class="mock-rating">9.1</span>
+                    <p>سيف الرياح</p>
+                  </div>
+                  <div class="mock-card">
+                    <img
+                      src="./assets/ninth-sky.jpg"
+                      alt="معاينة السماء التاسعة"
+                      loading="eager"
+                    />
+                    <span class="mock-rating">8.9</span>
+                    <p>السماء التاسعة</p>
+                  </div>
+                </div>
+
+                <!-- Bottom Nav Mock -->
+                <div class="mock-bottom-nav" aria-hidden="true">
+                  <span class="active">الرئيسية</span>
+                  <span>الأقسام</span>
+                  <span>المفضلة</span>
+                  <span>الإعدادات</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Floating Gold Emblem -->
+            <div class="floating-chip chip-top" aria-hidden="true">
+              <img src="./icon.png" alt="" width="28" height="28" />
+              <div>
+                <strong>جودة HD</strong>
+                <span>ترجمة .srt / .vtt</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick Info Strip -->
+      <section class="stats-strip" aria-label="معلومات سريعة عن التطبيق">
+        <div class="container">
+          <div class="stats-grid reveal">
+            <div class="stat-item">
+              <span class="stat-icon">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Zm-3-10 2 2 4-4"
+                  />
+                </svg>
+              </span>
+              <strong>مجاني 100%</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-icon">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M7 10V7a5 5 0 0 1 10 0v3M5 10h14v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9Z"
+                  />
+                </svg>
+              </span>
+              <strong>متوافق مع Android 8+</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-icon">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"
+                  />
+                </svg>
+              </span>
+              <strong>خفيف وسريع</strong>
+            </div>
+            <div class="stat-item">
+              <span class="stat-icon">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M21 12a9 9 0 0 1-15.4 6.4L3 16m0 0h5m-5 0v5M3 12a9 9 0 0 1 15.4-6.4L21 8m0 0h-5m5 0V3"
+                  />
+                </svg>
+              </span>
+              <strong>تحديثات مستمرة</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features Section -->
+      <section class="section" id="features">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="section-kicker">مميزات سينو دراما</span>
+            <h2 class="section-title">كل ما تحتاجه لمشاهدة ممتعة بلا انقطاع</h2>
+            <p class="section-sub">
+              صُمّم التطبيق بعناية ليمنح عشّاق الدراما الصينية تجربة عربية متكاملة،
+              سريعة، ومريحة للعين على الهاتف.
+            </p>
+          </div>
+
+          <div class="features-grid">
+            <article class="feature-card reveal">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M4 6h16M4 12h10M4 18h16M18 10v6l4-3-4-3Z"
+                  />
+                </svg>
+              </div>
+              <h3>مكتبة شاملة للدراما الصينية</h3>
+              <p>
+                استكشف أحدث الأعمال مع التصنيفات الكاملة، البوسترات عالية الدقة،
+                وبيانات وصور الممثلين بواجهة مرتّبة وسهلة التصفح.
+              </p>
+            </article>
+
+            <article class="feature-card reveal reveal-delay-1">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"
+                  />
+                </svg>
+              </div>
+              <h3>مشغّل فيديو متطور</h3>
+              <p>
+                يدعم تخطي المقدمة تلقائياً، الانتقال الفوري للحلقات التالية،
+                والتبديل السلس بين وضع 16:9 وملء الشاشة مع حماية الترجمة.
+              </p>
+            </article>
+
+            <article class="feature-card reveal reveal-delay-2">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Zm3 8h3m3 0h4M7 10h6"
+                  />
+                </svg>
+              </div>
+              <h3>ترجمة عربية مخصصة (.srt و .vtt)</h3>
+              <p>
+                حمّل ملفات الترجمة مباشرة أو من رابط، وتحكّم بحجم الخط، المظهر،
+                وتعديل التزامن لتتطابق تماماً مع الحوار.
+              </p>
+            </article>
+
+            <article class="feature-card reveal">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16Z"
+                  />
+                </svg>
+              </div>
+              <h3>حفظ المفضلة وسجل المشاهدة</h3>
+              <p>
+                يحفظ التطبيق تلقائياً نقطة التوقف في كل حلقة، وقائمة مفضلتك،
+                لتكمل مسلسلاتك من نفس اللحظة في أي وقت.
+              </p>
+            </article>
+
+            <article class="feature-card reveal reveal-delay-1">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="m21 21-4.35-4.35M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z"
+                  />
+                </svg>
+              </div>
+              <h3>بحث سريع ووضع ليلي مريح</h3>
+              <p>
+                بحث فوري بالاسم العربي أو الإنجليزي أو الممثل مع فلاتر ذكية،
+                وتصميم داكن مريح للعين للمشاهدة الليلية الطويلة.
+              </p>
+            </article>
+
+            <article class="feature-card reveal reveal-delay-2">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M12 22c4.97 0 9-4.03 9-9H3c0 4.97 4.03 9 9 9ZM12 3v6m0 0-3-3m3 3 3-3"
+                  />
+                </svg>
+              </div>
+              <h3>تثبيت سهل وحجم خفيف</h3>
+              <p>
+                ملف APK صغير لا يستهلك مساحة هاتفك، يعمل بسلاسة على مختلف
+                أجهزة الأندرويد مع تحديثات مباشرة عبر GitHub.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Installation Guide -->
+      <section class="section" id="install">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="section-kicker">دليل التثبيت السريع</span>
+            <h2 class="section-title">ابدأ المشاهدة خلال 3 خطوات فقط</h2>
+          </div>
+
+          <div class="steps-grid">
+            <article class="step-card reveal">
+              <div class="step-num">1</div>
+              <h3>حمّل ملف APK</h3>
+              <p>
+                اضغط على زر <strong>«تحميل للأندرويد (APK)»</strong> في أعلى الصفحة
+                وانتظر اكتمال تحميل ملف <code>SinoDrama.apk</code>.
+              </p>
+            </article>
+
+            <article class="step-card reveal reveal-delay-1">
+              <div class="step-num">2</div>
+              <h3>اسمح بالتثبيت</h3>
+              <p>
+                افتح الملف المحمّل، وفعّل خيار
+                <strong>«السماح بالتثبيت من مصادر غير معروفة»</strong> للمتصفح عند
+                الطلب.
+              </p>
+            </article>
+
+            <article class="step-card reveal reveal-delay-2">
+              <div class="step-num">3</div>
+              <h3>ثبّت وشاهد فوراً</h3>
+              <p>
+                اضغط على <strong>«تثبيت»</strong> ثم افتح أيقونة الفانوس الذهبي
+                لاستكشاف ومشاهدة أحدث أعمال الدراما الصينية.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ Section -->
+      <section class="section" id="faq">
+        <div class="container faq-container">
+          <div class="section-head reveal">
+            <span class="section-kicker">الأسئلة الشائعة</span>
+            <h2 class="section-title">إجابات سريعة قبل التحميل</h2>
+          </div>
+
+          <div class="faq-list">
+            <div class="faq-item reveal">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-1"
+              >
+                <span>هل التطبيق آمن ومجاني؟</span>
+                <span class="faq-plus" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-panel" id="faq-1" hidden>
+                <p>
+                  نعم، تطبيق «سينو دراما» مجاني بالكامل وبدون أي إعلانات مزعجة،
+                  ويُبنى تلقائياً عبر GitHub Actions من المستودع الرسمي مباشرة
+                  لضمان الشفافية وسلامة ملف التحميل.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item reveal">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-2"
+              >
+                <span>كيف أحصل على أحدث إصدار عند تحديث التطبيق؟</span>
+                <span class="faq-plus" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-panel" id="faq-2" hidden>
+                <p>
+                  رابط التحميل في هذه الصفحة يشير دائماً إلى آخر إصدار متاح على
+                  GitHub Releases. ما عليك سوى زيارة الصفحة وتحميل الملف الجديد
+                  وتثبيته فوق النسخة الحالية للاحتفاظ ببياناتك.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item reveal">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-3"
+              >
+                <span>هل التطبيق يعمل على جميع هواتف أندرويد؟</span>
+                <span class="faq-plus" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-panel" id="faq-3" hidden>
+                <p>
+                  يعمل التطبيق بسلاسة على جميع الهواتف والأجهزة اللوحية بنظام
+                  <strong>Android 8.0</strong> أو أحدث، ويمكن لمستخدمي الآيفون أو
+                  الكمبيوتر الاستمتاع بجميع الميزات عبر فتح <strong>نسخة الويب (PWA)</strong>.
+                </p>
+              </div>
+            </div>
+
+            <div class="faq-item reveal">
+              <button
+                type="button"
+                class="faq-trigger"
+                aria-expanded="false"
+                aria-controls="faq-4"
+              >
+                <span>كيف أشارك التطبيق مع أصدقائي؟</span>
+                <span class="faq-plus" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-panel" id="faq-4" hidden>
+                <p>
+                  يمكنك نسخ رابط هذه الصفحة وإرساله مباشرة عبر تيليجرام أو واتساب
+                  ليظهر بعنوانه وأيقونته المميزة:
+                </p>
+                <button type="button" class="btn-copy" id="copyLinkBtn">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M9 9h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2ZM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                    />
+                  </svg>
+                  <span>نسخ رابط الصفحة</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Final CTA Strip -->
+      <section class="section final-cta-section">
+        <div class="container">
+          <div class="final-cta-card reveal">
+            <img
+              src="./icon.png"
+              alt="فانوس سينو دراما الذهبي"
+              class="cta-lantern"
+              width="72"
+              height="72"
+            />
+            <h2>جاهز لرحلتك في عالم الدراما الصينية؟</h2>
+            <p>حمّل آخر إصدار الآن واستمتع بمشاهدة سلسة وترجمة عربية متقنة.</p>
+            <a
+              href="https://github.com/farmsafwany5-dot/sinodrama/releases/latest/download/SinoDrama.apk"
+              class="btn-primary"
+              data-apk-link
+            >
+              <span>تحميل للأندرويد (APK)</span>
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="./icon.png" alt="سينو دراما" width="36" height="36" />
+          <div>
+            <strong>سينو دراما</strong>
+            <span>© 2027 سينو دراما — جميع الحقوق محفوظة</span>
+          </div>
+        </div>
+
+        <a
+          href="https://github.com/farmsafwany5-dot/sinodrama/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="footer-link"
+        >
+          رابط احتياطي للتحميل (GitHub Releases)
+        </a>
+      </div>
+    </footer>
+
+    <!-- Friendly Copy Toast -->
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+      <span id="toastText">تم نسخ رابط الصفحة بنجاح</span>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
