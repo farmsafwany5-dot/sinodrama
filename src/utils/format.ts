@@ -26,11 +26,14 @@ export function formatDate(value: string | number | Date): string {
  * - 3–10: {n} أعمال
  * - 11+: {n} عمل
  */
-export function formatArabicWorksCount(count: number): string {
+export function formatArabicWorksCount(
+  count: number,
+  grammaticalCase: 'nominative' | 'genitive' = 'nominative',
+): string {
   const n = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0))
   if (n === 0) return 'لا توجد أعمال'
   if (n === 1) return 'عمل واحد'
-  if (n === 2) return 'عملان'
+  if (n === 2) return grammaticalCase === 'genitive' ? 'عملين' : 'عملان'
   if (n <= 10) return `${formatNumber(n)} أعمال`
   return `${formatNumber(n)} عمل`
 }

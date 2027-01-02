@@ -22,10 +22,10 @@ export function ToastContainer() {
   return (
     <div
       aria-live="polite"
-      className={`pointer-events-none fixed inset-x-3 z-[10050] flex flex-col items-center gap-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 ${
+      className={`pointer-events-none fixed z-[10050] flex flex-col items-center gap-2 ${
         isPlayerOpen
-          ? 'top-[max(calc(env(safe-area-inset-top,0px)+5.75rem),5.75rem)] sm:top-[max(calc(env(safe-area-inset-top,0px)+4.25rem),4.25rem)]'
-          : 'top-0 pt-[max(env(safe-area-inset-top,0px),0.75rem)]'
+          ? 'bottom-6 left-1/2 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2'
+          : 'inset-x-3 top-0 pt-[max(env(safe-area-inset-top,0px),0.75rem)] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2'
       }`}
     >
       <AnimatePresence>
@@ -34,9 +34,9 @@ export function ToastContainer() {
           return (
             <motion.div
               key={toast.id}
-              initial={{ opacity: 0, y: -10, scale: 0.96 }}
+              initial={{ opacity: 0, y: isPlayerOpen ? 10 : -10, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.96 }}
+              exit={{ opacity: 0, y: isPlayerOpen ? 8 : -8, scale: 0.96 }}
               transition={{ duration: 0.15 }}
               className="pointer-events-auto flex w-full max-w-md items-start gap-2.5 rounded-2xl border border-white/15 bg-black/85 px-4 py-2.5 text-white shadow-2xl shadow-black/70 backdrop-blur-md"
             >

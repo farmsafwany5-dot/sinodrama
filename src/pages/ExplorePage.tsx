@@ -259,8 +259,17 @@ export function ExplorePage() {
 
       {/* Results header */}
       <div className="mb-4 flex items-center justify-between text-xs font-bold text-[#a3a3b5]">
-        <span className="font-bold text-white tabular-nums">
-          {formatArabicWorksCount(filtered.length)}
+        <span>
+          {filtered.length === 0 ? (
+            formatArabicWorksCount(0)
+          ) : (
+            <>
+              تم العثور على{' '}
+              <strong className="text-white tabular-nums">
+                {formatArabicWorksCount(filtered.length, 'genitive')}
+              </strong>
+            </>
+          )}
         </span>
         {hasActiveFilters && (
           <button

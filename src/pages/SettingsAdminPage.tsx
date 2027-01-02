@@ -397,7 +397,7 @@ export function SettingsAdminPage() {
           </label>
         </div>
 
-        <div className="mt-4 max-w-xl space-y-2.5 border-t border-white/8 pt-4">
+        <div className="mt-4 max-w-lg space-y-2.5 border-t border-white/8 pt-4">
           <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-white/6 bg-[#0b0b0f]/55 px-4 py-3 text-sm font-semibold text-[#d4d4e0] transition hover:border-white/15">
             <div className="min-w-0 flex-1">
               <p className="font-bold text-white">التشغيل التلقائي للحلقة التالية</p>
