@@ -61,6 +61,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
   const {
     dramas,
     nav,
+    viewerUser,
     comments: localComments,
     getUserState,
     setLibraryStatus,
@@ -207,7 +208,8 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
     setActiveTab('episodes')
     setShowPlayer(true)
     trackEvent('play_episode', { drama_id: drama.id, episode_number: ep.number })
-    if (userState.status === 'none') {
+    // Never trigger requireViewerAuth / UserAuthModal silently behind the fullscreen player for guests
+    if (viewerUser && userState.status === 'none') {
       setLibraryStatus(drama.id, 'watching')
     }
   }

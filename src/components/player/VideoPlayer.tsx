@@ -163,7 +163,6 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const [playbackRate, setPlaybackRate] = useState(1)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isImmersive, setIsImmersive] = useState(true)
-  const [isClosing, setIsClosing] = useState(false)
   const isPlayerFullscreen = isFullscreen || isImmersive
   const [videoFitMode, setVideoFitMode] = useState<'contain' | 'smart'>('contain')
   const [controlsVisible, setControlsVisible] = useState(true)
@@ -947,9 +946,6 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   }, [isPlayerFullscreen, lockLandscapeSafely, unlockOrientationSafely])
 
   const handleClosePlayer = useCallback(async () => {
-    const win = window as Window & { __sinoPlayerClosedAt?: number }
-    win.__sinoPlayerClosedAt = Date.now()
-    setIsClosing(true)
     setIsImmersive(false)
     unlockOrientationSafely()
     if (document.fullscreenElement) {
@@ -959,10 +955,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         // Ignore exit error
       }
     }
-    window.setTimeout(() => {
-      win.__sinoPlayerClosedAt = Date.now()
-      onClose?.()
-    }, 150)
+    onClose?.()
   }, [onClose, unlockOrientationSafely])
 
   useEffect(() => {
@@ -1153,28 +1146,20 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     e.nativeEvent?.stopImmediatePropagation?.()
   }
 
+  const stopBackdropEvent = (e: React.SyntheticEvent) => {
+    e.stopPropagation()
+  }
+
   const handleCloseClick = (e: React.SyntheticEvent) => {
     stopCloseEvent(e)
-    if (isClosing) return
     void handleClosePlayer()
   }
 
   return (
-    <div className="w-full max-w-none space-y-3">
-      {/* Temporary invisible shield that absorbs trailing mouseup/touchend/ghost clicks after pressing (X) */}
-      {isClosing && (
-        <div
-          className="fixed inset-0 z-[10020] cursor-default bg-transparent"
-          onClick={stopCloseEvent}
-          onMouseDown={stopCloseEvent}
-          onMouseUp={stopCloseEvent}
-          onPointerDown={stopCloseEvent}
-          onPointerUp={stopCloseEvent}
-          onTouchStart={stopCloseEvent}
-          onTouchEnd={stopCloseEvent}
-        />
-      )}
-
+    <div
+      className="pointer-events-auto w-full max-w-none space-y-3"
+      onClick={stopBackdropEvent}
+    >
       {/* Multi-server switcher bar (inline mode only; rendered inside top overlay in fullscreen) */}
       {!isPlayerFullscreen && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-white/8 bg-[#15151d] px-3 py-2.5 sm:rounded-2xl sm:border sm:px-4">
@@ -1224,14 +1209,23 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         </div>
       )}
 
-      {/* Main video stage */}
+      {/* Main video stage (pointer-events-auto captures all events so nothing reaches elements underneath) */}
       <div
         ref={containerRef}
+        onClick={stopBackdropEvent}
+        onMouseDown={stopBackdropEvent}
+        onMouseUp={stopBackdropEvent}
+        onPointerDown={stopBackdropEvent}
+        onPointerUp={stopBackdropEvent}
         onMouseMove={wakeControls}
         onPointerMove={wakeControls}
-        onTouchStart={wakeControls}
+        onTouchStart={(e) => {
+          e.stopPropagation()
+          wakeControls()
+        }}
+        onTouchEnd={stopBackdropEvent}
         onMouseLeave={() => playing && openMenu === 'none' && setControlsVisible(false)}
-        className={`overflow-hidden bg-black ${
+        className={`pointer-events-auto overflow-hidden bg-black ${
           isPlayerFullscreen
             ? 'fixed inset-0 z-[9999] m-0 flex h-dvh w-screen max-w-none flex-col justify-center rounded-none p-0'
             : 'relative m-0 w-full max-w-none bg-black p-0 sm:rounded-2xl sm:shadow-2xl sm:shadow-black/70 sm:ring-1 sm:ring-white/10'

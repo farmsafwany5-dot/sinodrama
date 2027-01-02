@@ -180,14 +180,7 @@ export function Navbar() {
 
                 <button
                   type="button"
-                  onClick={(e) => {
-                    const closedAt =
-                      (window as Window & { __sinoPlayerClosedAt?: number }).__sinoPlayerClosedAt ?? 0
-                    if (Date.now() - closedAt < 450) {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      return
-                    }
+                  onClick={() => {
                     if (viewerUser) {
                       setDrawerOpen(true)
                     } else {

@@ -490,10 +490,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   const openViewerAuthModal = useCallback((reason?: string) => {
-    const closedAt = (window as Window & { __sinoPlayerClosedAt?: number }).__sinoPlayerClosedAt ?? 0
-    if (Date.now() - closedAt < 450) {
-      return
-    }
     setViewerAuthReason(reason ?? null)
     setViewerAuthOpen(true)
   }, [])
