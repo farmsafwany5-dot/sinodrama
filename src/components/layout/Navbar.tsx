@@ -84,8 +84,8 @@ export function Navbar() {
       <header
         className={`fixed inset-x-0 top-0 z-50 pt-safe transition-all duration-300 ${
           scrolled || searchOpen
-            ? 'glass-panel border-b border-white/8 shadow-xl shadow-black/40'
-            : 'bg-gradient-to-b from-[#0b0b0f]/90 via-[#0b0b0f]/45 to-transparent'
+            ? 'border-b border-white/10 bg-[#0d0d12]/95 shadow-xl shadow-black/50 backdrop-blur-md'
+            : 'bg-gradient-to-b from-[#0b0b0f]/95 via-[#0b0b0f]/60 to-transparent'
         }`}
       >
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-10">

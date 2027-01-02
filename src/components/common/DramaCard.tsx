@@ -4,6 +4,7 @@ import { STATUS_LABELS } from '../../types'
 import type { Drama, WatchProgress } from '../../types'
 import { RatingBadge } from './RatingBadge'
 import { SmartImage } from './SmartImage'
+import { getDisplayTitle } from '../../utils/dramaMeta'
 
 interface DramaCardProps {
   drama: Drama
@@ -22,6 +23,7 @@ function formatSeconds(sec: number): string {
 export function DramaCard({ drama, progress, onRemoveProgress, compact = false }: DramaCardProps) {
   const { openDrama, getUserState, toggleLike } = useApp()
   const state = getUserState(drama.id)
+  const displayTitle = getDisplayTitle(drama)
 
   const handleOpen = () => {
     if (progress) {
@@ -43,8 +45,8 @@ export function DramaCard({ drama, progress, onRemoveProgress, compact = false }
         >
           <SmartImage
             src={drama.backdrop || drama.poster}
-            alt={drama.titleAr}
-            fallbackTitle={drama.titleAr}
+            alt={displayTitle}
+            fallbackTitle={displayTitle}
             className="h-full w-full object-cover object-top transition duration-500 group-hover:scale-105"
             aspectClass="h-full w-full"
           />
@@ -92,7 +94,7 @@ export function DramaCard({ drama, progress, onRemoveProgress, compact = false }
           onKeyDown={(e) => e.key === 'Enter' && handleOpen()}
           className="cursor-pointer px-3.5 py-2.5"
         >
-          <h3 className="truncate text-sm font-bold text-[#f5f5f7]">{drama.titleAr}</h3>
+          <h3 className="truncate text-sm font-bold text-[#f5f5f7]">{displayTitle}</h3>
           <p className="mt-0.5 truncate text-xs text-[#a3a3b5]">
             تمت مشاهدة {progress.percentage}% · الحلقة {progress.episodeNumber} · {drama.platform}
           </p>
@@ -112,8 +114,8 @@ export function DramaCard({ drama, progress, onRemoveProgress, compact = false }
       >
         <SmartImage
           src={drama.poster}
-          alt={drama.titleAr}
-          fallbackTitle={drama.titleAr}
+          alt={displayTitle}
+          fallbackTitle={displayTitle}
           aspectClass="aspect-[2/3] w-full"
           className="transition duration-500 group-hover:scale-105"
         />
@@ -176,9 +178,11 @@ export function DramaCard({ drama, progress, onRemoveProgress, compact = false }
       >
         <div>
           <h3 className="line-clamp-1 text-sm font-bold text-[#f5f5f7] transition group-hover:text-white">
-            {drama.titleAr}
+            {displayTitle}
           </h3>
-          <p className="mt-0.5 line-clamp-1 text-[11px] text-[#a3a3b5]">{drama.titleEn}</p>
+          <p className="mt-0.5 line-clamp-1 text-[11px] text-[#a3a3b5]">
+            {drama.titleEn && drama.titleEn !== displayTitle ? drama.titleEn : drama.originalTitle || ''}
+          </p>
         </div>
         <div className="mt-2 flex items-center justify-between text-[11px] text-[#6b6b80]">
           <span>

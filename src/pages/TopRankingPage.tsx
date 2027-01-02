@@ -3,7 +3,7 @@ import { Crown, Eye, Globe, Heart, Medal, Play, Star, Trophy } from 'lucide-reac
 import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
 import { STATUS_LABELS } from '../types'
-import { getArabRating } from '../utils/dramaMeta'
+import { getArabRating, getDisplayTitle } from '../utils/dramaMeta'
 import { formatRatingTen, toTenScale } from '../utils/rating'
 
 function formatCount(n: number): string {
@@ -132,8 +132,8 @@ export function TopRankingPage() {
                 >
                   <SmartImage
                     src={drama.poster}
-                    alt={drama.titleAr}
-                    fallbackTitle={drama.titleAr}
+                    alt={getDisplayTitle(drama)}
+                    fallbackTitle={getDisplayTitle(drama)}
                     aspectClass="aspect-[2/3]"
                     className="transition duration-500 group-hover:scale-105"
                   />
@@ -145,7 +145,7 @@ export function TopRankingPage() {
                 </div>
 
                 <h2 className="mt-3 line-clamp-1 text-xs font-extrabold text-white sm:text-base">
-                  {drama.titleAr}
+                  {getDisplayTitle(drama)}
                 </h2>
                 <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-[10px] font-bold sm:text-xs">
                   <span className="inline-flex items-center gap-1 text-[#f5b301]">
@@ -167,6 +167,7 @@ export function TopRankingPage() {
       <section className="space-y-3">
         {ranked.map((drama, idx) => {
           const rank = idx + 1
+          const displayTitle = getDisplayTitle(drama)
           return (
             <article
               key={drama.id}
@@ -193,8 +194,8 @@ export function TopRankingPage() {
               <div className="h-20 w-14 shrink-0 overflow-hidden rounded-xl sm:h-24 sm:w-16">
                 <SmartImage
                   src={drama.poster}
-                  alt={drama.titleAr}
-                  fallbackTitle={drama.titleAr}
+                  alt={displayTitle}
+                  fallbackTitle={displayTitle}
                   aspectClass="h-full w-full"
                 />
               </div>
@@ -202,14 +203,15 @@ export function TopRankingPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="truncate text-sm font-extrabold text-white sm:text-base">
-                    {drama.titleAr}
+                    {displayTitle}
                   </h3>
                   <span className="rounded-md bg-white/8 px-2 py-0.5 text-[10px] font-bold text-[#a3a3b5]">
                     {STATUS_LABELS[drama.status]}
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-xs text-[#6b6b80]">
-                  {drama.titleEn} · {drama.year} · {drama.platform}
+                  {drama.titleEn && drama.titleEn !== displayTitle ? `${drama.titleEn} · ` : ''}
+                  {drama.year} · {drama.platform}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-bold">
                   <span className="inline-flex items-center gap-1 text-[#f5b301] tabular-nums">
@@ -233,7 +235,7 @@ export function TopRankingPage() {
                   e.stopPropagation()
                   openDrama(drama.id, { episodeId: drama.episodes[0]?.id, autoPlay: true })
                 }}
-                aria-label={`تشغيل ${drama.titleAr}`}
+                aria-label={`تشغيل ${displayTitle}`}
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/8 text-white transition group-hover:bg-[#e50914]"
               >
                 <Play className="h-4 w-4 fill-white mr-[-2px]" />

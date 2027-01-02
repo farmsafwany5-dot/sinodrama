@@ -36,7 +36,7 @@ export interface YTPlayerInstance {
 }
 
 export interface YTPlayerOptions {
-  videoId: string
+  videoId?: string
   host?: string
   width?: string | number
   height?: string | number
@@ -76,6 +76,26 @@ export function extractYoutubeId(url: string): string | null {
     if (match?.[1]) return match[1]
   }
   return null
+}
+
+export function buildYoutubeEmbedUrl(videoId: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
+      ? window.location.origin
+      : ''
+  const params = new URLSearchParams({
+    enablejsapi: '1',
+    playsinline: '1',
+    rel: '0',
+    controls: '1',
+    iv_load_policy: '3',
+    cc_load_policy: '1',
+    cc_lang_pref: 'ar',
+  })
+  if (origin) {
+    params.set('origin', origin)
+  }
+  return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`
 }
 
 export function formatYoutubeError(code: number): string {

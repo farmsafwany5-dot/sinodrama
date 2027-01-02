@@ -32,6 +32,7 @@ import { LIBRARY_STATUS_LABELS, SEASON_LABELS, STATUS_LABELS } from '../types'
 import type { Episode, LibraryStatus, UserComment } from '../types'
 import {
   getArabRating,
+  getDisplayTitle,
   getDramaSeason,
   getEpisodeDuration,
   getRelatedDramas,
@@ -74,10 +75,18 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
 
   const drama = useMemo(() => dramas.find((d) => d.id === dramaId), [dramas, dramaId])
   const playerSectionRef = useRef<HTMLDivElement>(null)
+  const dramaRef = useRef(drama)
+  const getUserStateRef = useRef(getUserState)
 
-  const [activeTab, setActiveTab] = useState<DetailsTab>(
-    nav.autoOpenPlayer ? 'episodes' : 'episodes',
-  )
+  useEffect(() => {
+    dramaRef.current = drama
+  }, [drama])
+
+  useEffect(() => {
+    getUserStateRef.current = getUserState
+  }, [getUserState])
+
+  const [activeTab, setActiveTab] = useState<DetailsTab>('episodes')
   const [selectedEpId, setSelectedEpId] = useState<string | null>(nav.episodeId ?? null)
   const [showPlayer, setShowPlayer] = useState<boolean>(Boolean(nav.autoOpenPlayer))
   const [episodeView, setEpisodeView] = useState<'grid' | 'list'>('grid')
@@ -87,18 +96,26 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
 
   const userState = drama ? getUserState(drama.id) : null
 
+  // Always start Drama Details page from the very top when opening any drama
   useEffect(() => {
-    if (!drama) return
+    window.scrollTo(0, 0)
+  }, [dramaId])
+
+  // Reset player state ONLY when navigating to a different drama or explicit nav autoplay trigger.
+  // Never depend on getUserState (which changes identity when setLibraryStatus runs on first Episode 1 click!).
+  useEffect(() => {
+    const currentDrama = dramaRef.current
+    if (!currentDrama) return
     const targetEp =
-      nav.episodeId && drama.episodes.some((e) => e.id === nav.episodeId)
+      nav.episodeId && currentDrama.episodes.some((e) => e.id === nav.episodeId)
         ? nav.episodeId
-        : drama.episodes[0]?.id ?? null
+        : currentDrama.episodes[0]?.id ?? null
     setSelectedEpId(targetEp)
     setShowPlayer(Boolean(nav.autoOpenPlayer))
     if (nav.autoOpenPlayer) setActiveTab('episodes')
-    const existing = getUserState(drama.id).userRating
-    setRatingDraft(Math.max(1, Math.round(toTenScale(existing ?? drama.rating))))
-  }, [drama, getUserState, nav.autoOpenPlayer, nav.episodeId])
+    const existing = getUserStateRef.current(currentDrama.id).userRating
+    setRatingDraft(Math.max(1, Math.round(toTenScale(existing ?? currentDrama.rating))))
+  }, [dramaId, nav.autoOpenPlayer, nav.episodeId])
 
   // Real-time Firestore subscriptions for public comments & live likes count
   useEffect(() => {
@@ -109,14 +126,6 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
       unsubLikes()
     }
   }, [dramaId])
-
-  useEffect(() => {
-    if (showPlayer && playerSectionRef.current) {
-      window.setTimeout(() => {
-        playerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }, 150)
-    }
-  }, [showPlayer, selectedEpId])
 
   const activeEpisode: Episode | undefined = useMemo(() => {
     if (!drama) return undefined
@@ -172,6 +181,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
   }
 
   const epDuration = getEpisodeDuration(drama)
+  const displayTitle = getDisplayTitle(drama)
   const sourceMaterial = getSourceMaterial(drama)
   const season = getDramaSeason(drama)
   const releaseDay = getReleaseDay(drama)
@@ -194,8 +204,8 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
 
   const handleShare = async () => {
     const shareData = {
-      title: `${drama.titleAr} | سينو دراما`,
-      text: `شاهد «${drama.titleAr}» (${drama.year}) على سينو دراما`,
+      title: `${displayTitle} | سينو دراما`,
+      text: `شاهد «${displayTitle}» (${drama.year}) على سينو دراما`,
       url: window.location.href,
     }
     try {
@@ -217,8 +227,8 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
         <div className="absolute inset-0">
           <SmartImage
             src={drama.backdrop || drama.poster}
-            alt={drama.titleAr}
-            fallbackTitle={drama.titleAr}
+            alt={displayTitle}
+            fallbackTitle={displayTitle}
             priority
             aspectClass="h-full w-full"
             className="h-full w-full object-cover object-[center_20%] opacity-45 blur-[2px]"
@@ -242,8 +252,8 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
             <div className="w-36 shrink-0 overflow-hidden rounded-2xl shadow-2xl shadow-black/70 ring-1 ring-white/15 sm:w-48 md:w-56">
               <SmartImage
                 src={drama.poster}
-                alt={drama.titleAr}
-                fallbackTitle={drama.titleAr}
+                alt={displayTitle}
+                fallbackTitle={displayTitle}
                 aspectClass="aspect-[2/3]"
                 priority
               />
@@ -282,11 +292,13 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
               </div>
 
               <h1 className="text-2xl font-black text-white sm:text-4xl lg:text-5xl">
-                {drama.titleAr}
+                {displayTitle}
               </h1>
               <p className="mt-1 text-sm font-semibold text-[#a3a3b5] sm:text-base">
-                {drama.titleEn}
-                {drama.originalTitle ? ` · ${drama.originalTitle}` : ''}
+                {drama.titleEn && drama.titleEn !== displayTitle ? drama.titleEn : ''}
+                {drama.originalTitle && drama.originalTitle !== displayTitle
+                  ? `${drama.titleEn && drama.titleEn !== displayTitle ? ' · ' : ''}${drama.originalTitle}`
+                  : ''}
               </p>
 
               {/* Genres */}
@@ -385,7 +397,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
 
         {/* Video Player (shown when user plays an episode) */}
         {showPlayer && activeEpisode && (
-          <section ref={playerSectionRef} className="scroll-mt-24 pt-1">
+          <section ref={playerSectionRef} className="-mx-4 w-[calc(100%+2rem)] max-w-none scroll-mt-24 pt-1 sm:mx-0 sm:w-full">
             <VideoPlayer
               drama={drama}
               episode={activeEpisode}

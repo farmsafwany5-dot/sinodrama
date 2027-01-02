@@ -3,6 +3,7 @@ import { Download, HardDrive, Play } from 'lucide-react'
 import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
 import type { Drama, Episode } from '../types'
+import { getDisplayTitle } from '../utils/dramaMeta'
 
 interface OfflineItem {
   drama: Drama
@@ -56,23 +57,25 @@ export function DownloadsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {offlineEpisodes.map(({ drama, episode }) => (
-            <article
-              key={`${drama.id}-${episode.id}`}
-              className="flex items-center gap-3 rounded-2xl border border-white/8 bg-[#15151d] p-3 transition hover:border-white/20 sm:gap-4 sm:p-4"
-            >
-              <div className="h-20 w-14 shrink-0 overflow-hidden rounded-xl">
-                <SmartImage
-                  src={drama.poster}
-                  alt={drama.titleAr}
-                  fallbackTitle={drama.titleAr}
-                  aspectClass="h-full w-full"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-sm font-extrabold text-white">{drama.titleAr}</h2>
-                <p className="mt-0.5 truncate text-xs text-[#a3a3b5]">
-                  الحلقة {episode.number} · {episode.titleAr}
+          {offlineEpisodes.map(({ drama, episode }) => {
+            const displayTitle = getDisplayTitle(drama)
+            return (
+              <article
+                key={`${drama.id}-${episode.id}`}
+                className="flex items-center gap-3 rounded-2xl border border-white/8 bg-[#15151d] p-3 transition hover:border-white/20 sm:gap-4 sm:p-4"
+              >
+                <div className="h-20 w-14 shrink-0 overflow-hidden rounded-xl">
+                  <SmartImage
+                    src={drama.poster}
+                    alt={displayTitle}
+                    fallbackTitle={displayTitle}
+                    aspectClass="h-full w-full"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-sm font-extrabold text-white">{displayTitle}</h2>
+                  <p className="mt-0.5 truncate text-xs text-[#a3a3b5]">
+                    الحلقة {episode.number} · {episode.titleAr}
                 </p>
                 <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
                   <HardDrive className="h-3 w-3" />
@@ -86,9 +89,10 @@ export function DownloadsPage() {
               >
                 <Play className="h-3.5 w-3.5 fill-white" />
                 <span>تشغيل</span>
-              </button>
-            </article>
-          ))}
+                </button>
+              </article>
+            )
+          })}
         </div>
       )}
     </main>

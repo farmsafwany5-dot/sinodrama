@@ -339,7 +339,8 @@ export async function fetchTmdbSeriesDetails(
       : 'none'
 
   const titleEn = enData?.name || arData.original_name || arData.name || ''
-  const titleAr = arData.name || titleEn
+  const rawArName = (arData.name || '').trim()
+  const titleAr = /[\u0600-\u06ff]/.test(rawArName) ? rawArName : titleEn || rawArName
   const originalTitle = arData.original_name || titleEn
 
   const yearStr = (arData.first_air_date || enData?.first_air_date || '').slice(0, 4)

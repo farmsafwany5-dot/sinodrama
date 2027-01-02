@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronLeft, ChevronRight, Heart, Info, Play, Star } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { STATUS_LABELS } from '../../types'
+import { getDisplayTitle } from '../../utils/dramaMeta'
 import { formatRatingTen } from '../../utils/rating'
 import type { Drama } from '../../types'
 import { SmartImage } from '../common/SmartImage'
@@ -29,6 +30,7 @@ export function HeroSlider({ dramas }: HeroSliderProps) {
 
   if (!current) return null
   const userState = getUserState(current.id)
+  const displayTitle = getDisplayTitle(current)
 
   return (
     <section className="relative h-[74vh] min-h-[500px] max-h-[760px] w-full overflow-hidden bg-[#0b0b0f]">
@@ -43,8 +45,8 @@ export function HeroSlider({ dramas }: HeroSliderProps) {
         >
           <SmartImage
             src={current.backdrop || current.poster}
-            alt={current.titleAr}
-            fallbackTitle={current.titleAr}
+            alt={displayTitle}
+            fallbackTitle={displayTitle}
             priority
             aspectClass="h-full w-full"
             className="h-full w-full object-cover object-[center_20%]"
@@ -87,11 +89,13 @@ export function HeroSlider({ dramas }: HeroSliderProps) {
             </div>
 
             <h1 className="text-3xl font-black leading-tight text-white drop-shadow sm:text-5xl">
-              {current.titleAr}
+              {displayTitle}
             </h1>
             <p className="mt-1 text-sm font-semibold text-white/70 sm:text-base">
-              {current.titleEn}
-              {current.originalTitle ? ` · ${current.originalTitle}` : ''}
+              {current.titleEn && current.titleEn !== displayTitle ? current.titleEn : ''}
+              {current.originalTitle && current.originalTitle !== displayTitle
+                ? `${current.titleEn && current.titleEn !== displayTitle ? ' · ' : ''}${current.originalTitle}`
+                : ''}
             </p>
 
             {/* Genre tags */}
@@ -163,7 +167,7 @@ export function HeroSlider({ dramas }: HeroSliderProps) {
                   key={d.id}
                   type="button"
                   onClick={() => setIndex(i)}
-                  aria-label={`الانتقال إلى ${d.titleAr}`}
+                  aria-label={`الانتقال إلى ${getDisplayTitle(d)}`}
                   className={`h-1.5 rounded-full transition-all duration-300 ${
                     i === safeIndex ? 'w-8 bg-[#e50914]' : 'w-2.5 bg-white/30 hover:bg-white/60'
                   }`}

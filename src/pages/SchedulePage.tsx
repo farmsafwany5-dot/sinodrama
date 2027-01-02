@@ -3,7 +3,7 @@ import { CalendarDays, Clock, Play, Star } from 'lucide-react'
 import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
 import { STATUS_LABELS, WEEK_DAYS } from '../types'
-import { getEpisodeDuration, getReleaseDay } from '../utils/dramaMeta'
+import { getDisplayTitle, getEpisodeDuration, getReleaseDay } from '../utils/dramaMeta'
 import { formatRatingTen } from '../utils/rating'
 
 export function SchedulePage() {
@@ -107,14 +107,14 @@ export function SchedulePage() {
                       <div className="h-20 w-14 shrink-0 overflow-hidden rounded-xl">
                         <SmartImage
                           src={drama.poster}
-                          alt={drama.titleAr}
-                          fallbackTitle={drama.titleAr}
+                          alt={getDisplayTitle(drama)}
+                          fallbackTitle={getDisplayTitle(drama)}
                           aspectClass="h-full w-full"
                         />
                       </div>
                       <div className="min-w-0 flex-1">
                         <h3 className="truncate text-sm font-extrabold text-white">
-                          {drama.titleAr}
+                          {getDisplayTitle(drama)}
                         </h3>
                         <p className="mt-0.5 truncate text-[11px] text-[#a3a3b5]">
                           {drama.platform} · {STATUS_LABELS[drama.status]}

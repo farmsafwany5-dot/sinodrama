@@ -10,10 +10,10 @@ const ICON_MAP = {
 }
 
 const COLOR_MAP = {
-  success: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25',
-  error: 'text-rose-400 bg-rose-500/10 border-rose-500/25',
-  info: 'text-sky-400 bg-sky-500/10 border-sky-500/25',
-  warning: 'text-[#f5b301] bg-[#f5b301]/10 border-[#f5b301]/25',
+  success: 'text-emerald-400',
+  error: 'text-rose-400',
+  info: 'text-sky-400',
+  warning: 'text-[#f5b301]',
 }
 
 export function ToastContainer() {
@@ -22,7 +22,7 @@ export function ToastContainer() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-4 top-20 z-[120] flex flex-col items-center gap-2 sm:inset-x-auto sm:left-6 sm:items-end"
+      className="pointer-events-none fixed inset-x-3 top-0 z-[10050] flex flex-col items-center gap-2 pt-[max(env(safe-area-inset-top,0px),0.75rem)] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2"
     >
       <AnimatePresence>
         {toasts.map((toast) => {
@@ -33,20 +33,24 @@ export function ToastContainer() {
               initial={{ opacity: 0, y: -14, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.96 }}
-              transition={{ duration: 0.22 }}
-              className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl ${COLOR_MAP[toast.type]}`}
+              transition={{ duration: 0.2 }}
+              className="pointer-events-auto flex w-full max-w-md items-start gap-2.5 rounded-2xl border border-white/15 bg-black/85 px-4 py-2.5 text-white shadow-2xl shadow-black/70 backdrop-blur-md"
             >
-              <Icon className="mt-0.5 h-5 w-5 shrink-0" />
+              <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${COLOR_MAP[toast.type]}`} />
               <div className="min-w-0 flex-1 text-right">
-                <p className="text-sm font-bold text-white">{toast.title}</p>
+                <p className="text-xs font-bold text-white sm:text-sm">{toast.title}</p>
                 {toast.description && (
-                  <p className="mt-0.5 text-xs text-white/75">{toast.description}</p>
+                  <p className="mt-0.5 text-[11px] text-white/80">{toast.description}</p>
                 )}
               </div>
               <button
                 type="button"
-                onClick={() => dismissToast(toast.id)}
-                className="rounded-lg p-1 text-white/60 transition hover:bg-white/10 hover:text-white"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  dismissToast(toast.id)
+                }}
+                className="rounded-lg p-1 text-white/65 transition hover:bg-white/10 hover:text-white"
                 aria-label="إغلاق الإشعار"
               >
                 <X className="h-4 w-4" />

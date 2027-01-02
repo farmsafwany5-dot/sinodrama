@@ -68,3 +68,28 @@ export function getRelatedDramas(drama: Drama, allDramas: Drama[]): Drama[] {
 
   return [...explicit, ...similar].slice(0, 8)
 }
+
+const ARABIC_CHAR_RE = /[\u0600-\u06ff]/
+const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/
+
+/**
+ * Title display priority:
+ * 1. Arabic title (titleAr containing Arabic letters, or non-CJK when titleEn is empty)
+ * 2. English title (titleEn)
+ * 3. Raw titleAr
+ * 4. Original title
+ */
+export function getDisplayTitle(
+  drama: Pick<Drama, 'titleAr' | 'titleEn' | 'originalTitle'>,
+): string {
+  const ar = (drama.titleAr || '').trim()
+  const en = (drama.titleEn || '').trim()
+  const orig = (drama.originalTitle || '').trim()
+
+  if (ar && ARABIC_CHAR_RE.test(ar)) return ar
+  if (ar && !CJK_CHAR_RE.test(ar)) return ar
+  if (en && !CJK_CHAR_RE.test(en)) return en
+  if (en) return en
+  if (ar) return ar
+  return orig || 'بدون عنوان'
+}
