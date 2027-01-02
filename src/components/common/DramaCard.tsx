@@ -4,7 +4,7 @@ import { STATUS_LABELS } from '../../types'
 import type { Drama, WatchProgress } from '../../types'
 import { RatingBadge } from './RatingBadge'
 import { SmartImage } from './SmartImage'
-import { getDisplayTitle } from '../../utils/dramaMeta'
+import { getDisplaySubtitle, getDisplayTitle } from '../../utils/dramaMeta'
 
 interface DramaCardProps {
   drama: Drama
@@ -180,9 +180,11 @@ export function DramaCard({ drama, progress, onRemoveProgress, compact = false }
           <h3 className="line-clamp-1 text-sm font-bold text-[#f5f5f7] transition group-hover:text-white">
             {displayTitle}
           </h3>
-          <p className="mt-0.5 line-clamp-1 text-[11px] text-[#a3a3b5]">
-            {drama.titleEn && drama.titleEn !== displayTitle ? drama.titleEn : drama.originalTitle || ''}
-          </p>
+          {getDisplaySubtitle(drama) && (
+            <p className="mt-0.5 line-clamp-1 text-[11px] text-[#a3a3b5]">
+              {getDisplaySubtitle(drama)}
+            </p>
+          )}
         </div>
         <div className="mt-2 flex items-center justify-between text-[11px] text-[#6b6b80]">
           <span>

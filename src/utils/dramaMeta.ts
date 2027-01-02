@@ -93,3 +93,19 @@ export function getDisplayTitle(
   if (ar) return ar
   return orig || 'بدون عنوان'
 }
+
+/**
+ * Secondary subtitle for cards/hero/headers.
+ * Never displays CJK characters (like 一见倾心) when the drama already has an Arabic or English name.
+ */
+export function getDisplaySubtitle(
+  drama: Pick<Drama, 'titleAr' | 'titleEn' | 'originalTitle'>,
+): string {
+  const display = getDisplayTitle(drama)
+  const en = (drama.titleEn || '').trim()
+  const ar = (drama.titleAr || '').trim()
+
+  if (en && !CJK_CHAR_RE.test(en) && en !== display) return en
+  if (ar && !CJK_CHAR_RE.test(ar) && ar !== display) return ar
+  return ''
+}

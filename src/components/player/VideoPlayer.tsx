@@ -163,6 +163,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const [playbackRate, setPlaybackRate] = useState(1)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isImmersive, setIsImmersive] = useState(true)
+  const [isClosing, setIsClosing] = useState(false)
   const isPlayerFullscreen = isFullscreen || isImmersive
   const [videoFitMode, setVideoFitMode] = useState<'contain' | 'smart'>('contain')
   const [controlsVisible, setControlsVisible] = useState(true)
@@ -946,6 +947,9 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   }, [isPlayerFullscreen, lockLandscapeSafely, unlockOrientationSafely])
 
   const handleClosePlayer = useCallback(async () => {
+    const win = window as Window & { __sinoPlayerClosedAt?: number }
+    win.__sinoPlayerClosedAt = Date.now()
+    setIsClosing(true)
     setIsImmersive(false)
     unlockOrientationSafely()
     if (document.fullscreenElement) {
@@ -955,7 +959,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         // Ignore exit error
       }
     }
-    onClose?.()
+    window.setTimeout(() => {
+      win.__sinoPlayerClosedAt = Date.now()
+      onClose?.()
+    }, 150)
   }, [onClose, unlockOrientationSafely])
 
   useEffect(() => {
@@ -1140,8 +1147,34 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     </button>
   )
 
+  const stopCloseEvent = (e: React.SyntheticEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    e.nativeEvent?.stopImmediatePropagation?.()
+  }
+
+  const handleCloseClick = (e: React.SyntheticEvent) => {
+    stopCloseEvent(e)
+    if (isClosing) return
+    void handleClosePlayer()
+  }
+
   return (
     <div className="w-full max-w-none space-y-3">
+      {/* Temporary invisible shield that absorbs trailing mouseup/touchend/ghost clicks after pressing (X) */}
+      {isClosing && (
+        <div
+          className="fixed inset-0 z-[10020] cursor-default bg-transparent"
+          onClick={stopCloseEvent}
+          onMouseDown={stopCloseEvent}
+          onMouseUp={stopCloseEvent}
+          onPointerDown={stopCloseEvent}
+          onPointerUp={stopCloseEvent}
+          onTouchStart={stopCloseEvent}
+          onTouchEnd={stopCloseEvent}
+        />
+      )}
+
       {/* Multi-server switcher bar (inline mode only; rendered inside top overlay in fullscreen) */}
       {!isPlayerFullscreen && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-white/8 bg-[#15151d] px-3 py-2.5 sm:rounded-2xl sm:border sm:px-4">
@@ -1175,12 +1208,13 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
           {onClose && (
             <button
               type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                void handleClosePlayer()
-              }}
+              onMouseDown={stopCloseEvent}
+              onMouseUp={stopCloseEvent}
+              onPointerDown={stopCloseEvent}
+              onPointerUp={stopCloseEvent}
+              onTouchStart={stopCloseEvent}
+              onTouchEnd={handleCloseClick}
+              onClick={handleCloseClick}
               className="rounded-xl bg-white/6 p-1.5 text-[#a3a3b5] transition hover:bg-white/15 hover:text-white"
               aria-label="إغلاق المشغل"
             >
@@ -1251,12 +1285,13 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 {onClose && (
                   <button
                     type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      void handleClosePlayer()
-                    }}
+                    onMouseDown={stopCloseEvent}
+                    onMouseUp={stopCloseEvent}
+                    onPointerDown={stopCloseEvent}
+                    onPointerUp={stopCloseEvent}
+                    onTouchStart={stopCloseEvent}
+                    onTouchEnd={handleCloseClick}
+                    onClick={handleCloseClick}
                     className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-[#e50914]"
                     aria-label="إغلاق المشغل"
                   >
@@ -1265,7 +1300,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 )}
               </div>
             </div>
-            <div className={`relative w-full overflow-hidden bg-black ${isPlayerFullscreen ? 'min-h-0 flex-1' : 'aspect-video'}`}>
+            <div dir="ltr" className={`relative w-full overflow-hidden bg-black ${isPlayerFullscreen ? 'min-h-0 flex-1' : 'aspect-video'}`}>
               <iframe
                 title={`${displayTitle} - ${episode.titleAr}`}
                 src={activeServer.url}
@@ -1277,9 +1312,9 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
             </div>
           </div>
         ) : (
-          <div className={`relative w-full max-w-none overflow-hidden bg-black ${isPlayerFullscreen ? 'h-full flex-1' : 'aspect-video'}`}>
+          <div dir="ltr" className={`relative w-full max-w-none overflow-hidden bg-black ${isPlayerFullscreen ? 'h-full flex-1' : 'aspect-video'}`}>
             {isYoutubeServer ? (
-              <div className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
+              <div dir="ltr" className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
                 {youtubeVideoId && (
                   <iframe
                     key={`${episode.id}-${youtubeVideoId}-${ytRetryKey}`}
@@ -1291,8 +1326,11 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                     allowFullScreen
                     referrerPolicy="strict-origin-when-cross-origin"
                     style={{
+                      display: 'block',
                       width: '100%',
                       height: '100%',
+                      maxWidth: '100%',
+                      maxHeight: '100%',
                       transformOrigin: videoFitMode === 'contain' ? 'center center' : 'center 82%',
                       transform:
                         !isPlayerFullscreen || videoFitMode === 'contain'
@@ -1556,6 +1594,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
             {/* Top info & controls bar (high z-index, stopPropagation on X so clicks never reach Navbar) */}
             <div
+              dir="rtl"
               aria-hidden={!(controlsVisible || errorMsg)}
               onPointerDown={(e) => e.stopPropagation()}
               style={
@@ -1661,14 +1700,13 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 {isPlayerFullscreen && onClose && (
                   <button
                     type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      void handleClosePlayer()
-                    }}
+                    onMouseDown={stopCloseEvent}
+                    onMouseUp={stopCloseEvent}
+                    onPointerDown={stopCloseEvent}
+                    onPointerUp={stopCloseEvent}
+                    onTouchStart={stopCloseEvent}
+                    onTouchEnd={handleCloseClick}
+                    onClick={handleCloseClick}
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-black/80 text-white ring-1 ring-white/25 backdrop-blur-md transition hover:bg-[#e50914]"
                     aria-label="إغلاق المشغل"
                     title="إغلاق المشغل"
@@ -1682,6 +1720,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
             {/* Bottom controls overlay (HTML5/HLS only — YouTube uses its native bottom controls bar with zero overlap) */}
             {!isYoutubeServer && (
             <div
+              dir="rtl"
               aria-hidden={!controlsVisible}
               style={
                 controlsVisible

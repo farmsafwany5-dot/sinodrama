@@ -180,11 +180,20 @@ export function Navbar() {
 
                 <button
                   type="button"
-                  onClick={() =>
-                    viewerUser
-                      ? setDrawerOpen(true)
-                      : openViewerAuthModal('سجّل الدخول أو أنشئ حساباً لحفظ قائمتك وتفاعلاتك.')
-                  }
+                  onClick={(e) => {
+                    const closedAt =
+                      (window as Window & { __sinoPlayerClosedAt?: number }).__sinoPlayerClosedAt ?? 0
+                    if (Date.now() - closedAt < 450) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      return
+                    }
+                    if (viewerUser) {
+                      setDrawerOpen(true)
+                    } else {
+                      openViewerAuthModal('سجّل الدخول أو أنشئ حساباً لحفظ قائمتك وتفاعلاتك.')
+                    }
+                  }}
                   aria-label={viewerUser ? 'حسابي' : 'تسجيل الدخول'}
                   className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#15151d] text-xs font-black text-white transition hover:border-[#f5b301]"
                 >

@@ -467,7 +467,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [])
 
   const openDrama = useCallback(
@@ -490,6 +490,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   const openViewerAuthModal = useCallback((reason?: string) => {
+    const closedAt = (window as Window & { __sinoPlayerClosedAt?: number }).__sinoPlayerClosedAt ?? 0
+    if (Date.now() - closedAt < 450) {
+      return
+    }
     setViewerAuthReason(reason ?? null)
     setViewerAuthOpen(true)
   }, [])

@@ -32,6 +32,7 @@ import { LIBRARY_STATUS_LABELS, SEASON_LABELS, STATUS_LABELS } from '../types'
 import type { Episode, LibraryStatus, UserComment } from '../types'
 import {
   getArabRating,
+  getDisplaySubtitle,
   getDisplayTitle,
   getDramaSeason,
   getEpisodeDuration,
@@ -96,10 +97,19 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
 
   const userState = drama ? getUserState(drama.id) : null
 
-  // Always start Drama Details page from the very top when opening any drama
+  // Always jump INSTANTLY to the very top when opening any drama page from anywhere on Home
   useEffect(() => {
-    window.scrollTo(0, 0)
-  }, [dramaId])
+    const scrollTopInstant = () => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+      document.documentElement.scrollTop = 0
+      document.body.scrollTop = 0
+      const mainEl = document.querySelector('main')
+      if (mainEl) mainEl.scrollTop = 0
+    }
+    scrollTopInstant()
+    const raf = window.requestAnimationFrame(scrollTopInstant)
+    return () => window.cancelAnimationFrame(raf)
+  }, [dramaId, nav.route])
 
   // Reset player state ONLY when navigating to a different drama or explicit nav autoplay trigger.
   // Never depend on getUserState (which changes identity when setLibraryStatus runs on first Episode 1 click!).
@@ -294,12 +304,11 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
               <h1 className="text-2xl font-black text-white sm:text-4xl lg:text-5xl">
                 {displayTitle}
               </h1>
-              <p className="mt-1 text-sm font-semibold text-[#a3a3b5] sm:text-base">
-                {drama.titleEn && drama.titleEn !== displayTitle ? drama.titleEn : ''}
-                {drama.originalTitle && drama.originalTitle !== displayTitle
-                  ? `${drama.titleEn && drama.titleEn !== displayTitle ? ' · ' : ''}${drama.originalTitle}`
-                  : ''}
-              </p>
+              {getDisplaySubtitle(drama) && (
+                <p className="mt-1 text-sm font-semibold text-[#a3a3b5] sm:text-base">
+                  {getDisplaySubtitle(drama)}
+                </p>
+              )}
 
               {/* Genres */}
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -397,7 +406,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
 
         {/* Video Player (shown when user plays an episode) */}
         {showPlayer && activeEpisode && (
-          <section ref={playerSectionRef} className="-mx-4 w-[calc(100%+2rem)] max-w-none scroll-mt-24 pt-1 sm:mx-0 sm:w-full">
+          <section ref={playerSectionRef} className="w-full max-w-none scroll-mt-24 overflow-x-clip pt-1">
             <VideoPlayer
               drama={drama}
               episode={activeEpisode}

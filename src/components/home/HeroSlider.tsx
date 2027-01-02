@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronLeft, ChevronRight, Heart, Info, Play, Star } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { STATUS_LABELS } from '../../types'
-import { getDisplayTitle } from '../../utils/dramaMeta'
+import { getDisplaySubtitle, getDisplayTitle } from '../../utils/dramaMeta'
 import { formatRatingTen } from '../../utils/rating'
 import type { Drama } from '../../types'
 import { SmartImage } from '../common/SmartImage'
@@ -91,12 +91,11 @@ export function HeroSlider({ dramas }: HeroSliderProps) {
             <h1 className="text-3xl font-black leading-tight text-white drop-shadow sm:text-5xl">
               {displayTitle}
             </h1>
-            <p className="mt-1 text-sm font-semibold text-white/70 sm:text-base">
-              {current.titleEn && current.titleEn !== displayTitle ? current.titleEn : ''}
-              {current.originalTitle && current.originalTitle !== displayTitle
-                ? `${current.titleEn && current.titleEn !== displayTitle ? ' · ' : ''}${current.originalTitle}`
-                : ''}
-            </p>
+            {getDisplaySubtitle(current) && (
+              <p className="mt-1 text-sm font-semibold text-white/70 sm:text-base">
+                {getDisplaySubtitle(current)}
+              </p>
+            )}
 
             {/* Genre tags */}
             <div className="mt-3 flex flex-wrap gap-1.5">
