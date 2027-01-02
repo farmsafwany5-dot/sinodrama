@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FastForward,
-  List,
   Maximize,
   Minimize,
   Pause,
@@ -31,7 +30,6 @@ import { localSubtitleDb, localVideoDb } from '../../services/storage'
 import { decodeSubtitleBuffer, loadSubtitleFromUrl, parseSubtitles } from '../../services/subtitleUtils'
 import type { SubtitleCue } from '../../services/subtitleUtils'
 import {
-  buildYoutubeEmbedUrl,
   extractYoutubeId,
   formatYoutubeError,
   loadYouTubeIframeApi,
@@ -66,15 +64,21 @@ const SUB_SIZE_PRESETS = [
 const FIT_MODES = [
   {
     id: 'contain',
-    label: 'ملاءمة كاملة',
-    shortLabel: 'ملاءمة كاملة',
-    toast: 'وضع العرض: ملاءمة كاملة (تظهر الترجمة 100%)',
+    label: 'كامل مع الترجمة (16:9)',
+    shortLabel: '16:9 كامل',
+    toast: 'وضع العرض: كامل مع الترجمة (16:9) — بدون أي قص',
   },
   {
     id: 'smart',
-    label: 'ملء الشاشة (يحفظ الترجمة)',
+    label: 'ملاءمة ذكية',
+    shortLabel: 'ملاءمة ذكية',
+    toast: 'وضع العرض: ملاءمة ذكية (تثبيت الأسفل لحماية الترجمة)',
+  },
+  {
+    id: 'cover',
+    label: 'ملء الشاشة',
     shortLabel: 'ملء الشاشة',
-    toast: 'وضع العرض: ملء الشاشة (يحفظ الترجمة)',
+    toast: 'وضع العرض: ملء الشاشة (بدون حواف جانبية)',
   },
 ] as const
 const YT_QUALITY_LABELS: Record<string, string> = {
@@ -116,9 +120,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   } = useApp()
 
   const displayTitle = getDisplayTitle(drama)
+
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
-  const ytIframeRef = useRef<HTMLIFrameElement>(null)
+  const ytHostRef = useRef<HTMLDivElement>(null)
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null)
   const ytReadyRef = useRef(false)
   const hlsRef = useRef<Hls | null>(null)
@@ -148,10 +153,6 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   )
   const isYoutubeServer =
     Boolean(activeServer) && (activeServer.type === 'youtube' || Boolean(youtubeVideoId))
-  const youtubeEmbedUrl = useMemo(
-    () => (youtubeVideoId ? buildYoutubeEmbedUrl(youtubeVideoId) : ''),
-    [youtubeVideoId],
-  )
   const isExternalIframeMode = activeServer?.type === 'iframe' && !isYoutubeServer
 
   // Playback states
@@ -167,12 +168,11 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isImmersive, setIsImmersive] = useState(true)
   const isPlayerFullscreen = isFullscreen || isImmersive
-  const [videoFitMode, setVideoFitMode] = useState<'contain' | 'smart'>('contain')
+  const [videoFitMode, setVideoFitMode] = useState<'contain' | 'smart' | 'cover'>('smart')
   const [controlsVisible, setControlsVisible] = useState(true)
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const [hoverPercent, setHoverPercent] = useState(0)
   const [doubleTapFeedback, setDoubleTapFeedback] = useState<'left' | 'right' | null>(null)
-  const [dismissedNextPrompt, setDismissedNextPrompt] = useState(false)
 
   // HLS & YouTube quality selector
   const [hlsLevels, setHlsLevels] = useState<Array<{ index: number; label: string; height: number }>>([])
@@ -192,7 +192,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   }, [muted, playbackRate, volume])
 
   // Menus
-  const [openMenu, setOpenMenu] = useState<'none' | 'settings' | 'subtitles' | 'episodes'>('none')
+  const [openMenu, setOpenMenu] = useState<'none' | 'settings' | 'subtitles'>('none')
 
   // Subtitles state
   const episodeTracks = useMemo<SubtitleTrack[]>(() => episode.subtitles ?? [], [episode.subtitles])
@@ -204,50 +204,11 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const [activeCues, setActiveCues] = useState<SubtitleCue[]>([])
   const [subtitleOffset, setSubtitleOffset] = useState<number>(0) // seconds (+ = earlier, - = later)
 
-  // Next / previous episode helpers
+  // Next episode countdown
   const epIdx = drama.episodes.findIndex((e) => e.id === episode.id)
   const prevEpisode = epIdx > 0 ? drama.episodes[epIdx - 1] : null
   const nextEpisode = epIdx >= 0 && epIdx < drama.episodes.length - 1 ? drama.episodes[epIdx + 1] : null
   const [nextCountdown, setNextCountdown] = useState<number | null>(null)
-  const [seriesEndedNotice, setSeriesEndedNotice] = useState(false)
-  const showNearEndNextPrompt =
-    Boolean(nextEpisode) &&
-    !dismissedNextPrompt &&
-    nextCountdown === null &&
-    duration > 30 &&
-    currentTime >= duration - 25
-
-  const switchToEpisode = useCallback(
-    (target: Episode | null, edge: 'prev' | 'next' | 'list' = 'list') => {
-      if (!target) {
-        notify(
-          'info',
-          edge === 'next' ? 'هذه آخر حلقة متوفرة في المسلسل' : 'هذه أول حلقة في المسلسل',
-        )
-        return
-      }
-      setNextCountdown(null)
-      setSeriesEndedNotice(false)
-      setDismissedNextPrompt(false)
-      setOpenMenu('none')
-      // Immediately record the newly opened episode in localStorage so exiting later remembers it
-      const existing = watchProgressRef.current[drama.id]
-      const preservedTime =
-        existing && existing.episodeId === target.id && existing.currentTime > 1
-          ? existing.currentTime
-          : 1
-      const fallbackDuration = Math.max(60, (target.durationMinutes || 45) * 60)
-      saveEpisodeProgress({
-        dramaId: drama.id,
-        episodeId: target.id,
-        episodeNumber: target.number,
-        currentTime: preservedTime,
-        duration: existing && existing.episodeId === target.id && existing.duration > 0 ? existing.duration : fallbackDuration,
-      })
-      onSelectEpisode(target)
-    },
-    [drama.id, notify, onSelectEpisode, saveEpisodeProgress],
-  )
 
   const introStartSeconds = Math.max(0, episode.introStartSeconds ?? drama.introStartSeconds ?? 0)
   const introEndSeconds = Math.max(0, episode.introEndSeconds ?? drama.introEndSeconds ?? 90)
@@ -258,7 +219,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     currentTime < introEndSeconds &&
     (duration <= 0 || duration > introEndSeconds)
 
-  // Reset server & subtitle default when episode changes (preserves fit mode, volume, muted, playbackRate!)
+  // Reset server & subtitle default when episode changes
   useEffect(() => {
     setServerIndex(0)
     setErrorMsg(null)
@@ -266,8 +227,6 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     setDuration(0)
     setBufferedEnd(0)
     setNextCountdown(null)
-    setSeriesEndedNotice(false)
-    setDismissedNextPrompt(false)
     setSubtitleOffset(0)
     setOpenMenu('none')
     resumedOnceRef.current = null
@@ -455,7 +414,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     }
   }, [playbackRate])
 
-  // Attach YouTube IFrame Player API directly to the real youtube-nocookie.com iframe
+  // Initialize YouTube IFrame Player API when a YouTube server is active
   useEffect(() => {
     if (!isYoutubeServer) {
       ytReadyRef.current = false
@@ -473,8 +432,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
     let cancelled = false
     ytReadyRef.current = false
-    // Never show the app's own loading spinner over YouTube's native UI
-    setLoading(false)
+    setLoading(true)
     setErrorMsg(null)
     setPlaying(false)
     setCurrentTime(0)
@@ -501,13 +459,38 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       }
     }
 
+    const hostEl = ytHostRef.current
+
     loadYouTubeIframeApi()
       .then((YT) => {
         if (cancelled) return
-        const iframeEl = ytIframeRef.current
-        if (!iframeEl) return
+        if (!hostEl) return
 
-        const player = new YT.Player(iframeEl, {
+        // Create a fresh child element so YouTube's iframe replacement never collides with React DOM
+        hostEl.innerHTML = ''
+        const mountEl = document.createElement('div')
+        mountEl.style.width = '100%'
+        mountEl.style.height = '100%'
+        hostEl.appendChild(mountEl)
+
+        const player = new YT.Player(mountEl, {
+          videoId: youtubeVideoId,
+          host: 'https://www.youtube-nocookie.com',
+          width: '100%',
+          height: '100%',
+          playerVars: {
+            autoplay: 0,
+            controls: 0,
+            disablekb: 1,
+            fs: 0,
+            rel: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            iv_load_policy: 3,
+            cc_load_policy: 1,
+            cc_lang_pref: 'ar',
+            origin: window.location.origin,
+          },
           events: {
             onReady: (event) => {
               if (cancelled) return
@@ -542,6 +525,8 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 setCurrentTime(saved.currentTime)
                 notify('info', `تم استئناف المشاهدة من ${formatTime(saved.currentTime)}`)
               }
+
+              setLoading(false)
             },
             onStateChange: (event) => {
               if (cancelled) return
@@ -568,8 +553,12 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                     duration: dur,
                   })
                 }
+              } else if (state === YT_PLAYER_STATE.BUFFERING) {
+                setLoading(true)
               } else if (state === YT_PLAYER_STATE.ENDED) {
                 handleEndedRef.current()
+              } else if (state === YT_PLAYER_STATE.CUED) {
+                setLoading(false)
               }
             },
             onError: (event) => {
@@ -583,11 +572,16 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
         ytPlayerRef.current = player
       })
-      .catch(() => {
-        // Keep the native youtube-nocookie iframe fully playable even if JS API script is blocked
-        if (!cancelled) {
-          ytReadyRef.current = false
-        }
+      .catch((err) => {
+        if (cancelled) return
+        ytReadyRef.current = false
+        setLoading(false)
+        setPlaying(false)
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'تعذر تحميل مشغل YouTube API. جرّب إعادة المحاولة أو السيرفر التالي.',
+        )
       })
 
     return () => {
@@ -601,6 +595,9 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         } catch {
           // Ignore teardown errors if iframe was already detached
         }
+      }
+      if (hostEl) {
+        hostEl.innerHTML = ''
       }
     }
   }, [
@@ -722,7 +719,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     }
   }
 
-  // Handle episode ended -> auto next countdown or end-of-series notice
+  // Handle episode ended -> auto next countdown
   const handleEnded = useCallback(() => {
     setPlaying(false)
     const effectiveDuration =
@@ -742,8 +739,6 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     }
     if (nextEpisode && settings.autoPlayNext) {
       setNextCountdown(5)
-    } else if (!nextEpisode) {
-      setSeriesEndedNotice(true)
     }
   }, [drama.id, duration, episode.id, episode.number, isYoutubeServer, nextEpisode, saveEpisodeProgress, settings.autoPlayNext])
 
@@ -755,14 +750,14 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     if (nextCountdown === null) return
     if (nextCountdown <= 0) {
       setNextCountdown(null)
-      if (nextEpisode) switchToEpisode(nextEpisode, 'next')
+      if (nextEpisode) onSelectEpisode(nextEpisode)
       return
     }
     const timer = window.setTimeout(() => setNextCountdown((c) => (c === null ? null : c - 1)), 1000)
     return () => window.clearTimeout(timer)
-  }, [nextCountdown, nextEpisode, switchToEpisode])
+  }, [nextCountdown, nextEpisode, onSelectEpisode])
 
-  // Auto-hide controls after 2.8s (within 2.5–3s) of inactivity during playback
+  // Auto-hide controls strictly after 3 seconds of inactivity during playback
   const wakeControls = useCallback(() => {
     setControlsVisible(true)
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
@@ -770,7 +765,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
       if (playing && openMenu === 'none') {
         setControlsVisible(false)
       }
-    }, 2800)
+    }, 3000)
   }, [openMenu, playing])
 
   useEffect(() => {
@@ -778,7 +773,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
     if (playing && openMenu === 'none') {
       hideTimerRef.current = window.setTimeout(() => {
         setControlsVisible(false)
-      }, 2800)
+      }, 3000)
     } else {
       setControlsVisible(true)
     }
@@ -1164,38 +1159,6 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   const bufferedPct = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0
   const allTracks = useMemo(() => [...episodeTracks, ...customTracks], [customTracks, episodeTracks])
 
-  const currentFitIdx = FIT_MODES.findIndex((m) => m.id === videoFitMode)
-  const currentFit = FIT_MODES[currentFitIdx] ?? FIT_MODES[0]
-  const nextFit = FIT_MODES[(currentFitIdx + 1) % FIT_MODES.length]
-
-  const renderFitModeButton = (compact = false) => (
-    <button
-      type="button"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        setVideoFitMode(nextFit.id)
-        notify('info', nextFit.toast)
-      }}
-      className={`flex items-center gap-1 rounded-full font-bold backdrop-blur-md transition ${
-        compact ? 'h-7 px-2.5 text-[10px]' : 'h-8 px-2.5 text-[11px]'
-      } ${
-        videoFitMode === 'contain'
-          ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40'
-          : 'bg-[#f5b301]/20 text-[#f5b301] ring-1 ring-[#f5b301]/45'
-      }`}
-      aria-label={`وضع العرض: ${currentFit.label} — اضغط للتبديل إلى ${nextFit.label}`}
-      title={`وضع العرض: ${currentFit.label}`}
-    >
-      <Scan className="h-3.5 w-3.5 shrink-0" />
-      <span className="whitespace-nowrap">
-        <span className="sm:hidden">{currentFit.shortLabel}</span>
-        <span className="hidden sm:inline">{currentFit.label}</span>
-      </span>
-    </button>
-  )
-
   const stopCloseEvent = (e: React.SyntheticEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -1212,13 +1175,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
   }
 
   return (
-    <div
-      className="pointer-events-auto w-full max-w-none space-y-3"
-      onClick={stopBackdropEvent}
-    >
+    <div className="pointer-events-auto space-y-3" onClick={stopBackdropEvent}>
       {/* Multi-server switcher bar (inline mode only; rendered inside top overlay in fullscreen) */}
       {!isPlayerFullscreen && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-white/8 bg-[#15151d] px-3 py-2.5 sm:rounded-2xl sm:border sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#15151d] p-2.5 sm:px-4">
           <div className="flex items-center gap-2 text-xs font-bold text-[#a3a3b5]">
             <Server className="h-4 w-4 text-[#e50914]" />
             <span>السيرفرات:</span>
@@ -1265,7 +1225,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         </div>
       )}
 
-      {/* Main video stage (pointer-events-auto captures all events so nothing reaches elements underneath) */}
+      {/* Main video stage */}
       <div
         ref={containerRef}
         onClick={stopBackdropEvent}
@@ -1283,49 +1243,20 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         onMouseLeave={() => playing && openMenu === 'none' && setControlsVisible(false)}
         className={`pointer-events-auto overflow-hidden bg-black ${
           isPlayerFullscreen
-            ? 'fixed inset-0 z-[9999] m-0 flex h-dvh w-screen max-w-none flex-col justify-center rounded-none p-0'
-            : 'relative m-0 w-full max-w-none bg-black p-0 sm:rounded-2xl sm:shadow-2xl sm:shadow-black/70 sm:ring-1 sm:ring-white/10'
+            ? 'fixed inset-0 z-[9999] m-0 flex h-dvh w-screen flex-col justify-center rounded-none p-0'
+            : 'relative w-full rounded-2xl bg-[#0b0b0f] shadow-2xl shadow-black/70 ring-1 ring-white/10'
         }`}
       >
         {isExternalIframeMode && activeServer ? (
-          <div
-            dir="ltr"
-            className={`relative w-full max-w-none overflow-hidden bg-black ${
-              isPlayerFullscreen ? 'h-full flex-1' : 'aspect-video'
-            }`}
-          >
-            <iframe
-              title={`${displayTitle} - ${episode.titleAr}`}
-              src={activeServer.url}
-              style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                border: 0,
-                backgroundColor: '#000',
-              }}
-              referrerPolicy="strict-origin-when-cross-origin"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-              allowFullScreen
-            />
-            <div
-              dir="rtl"
-              onPointerDown={(e) => e.stopPropagation()}
-              style={{
-                paddingTop: isPlayerFullscreen ? 'max(env(safe-area-inset-top, 0px), 0.5rem)' : '0.5rem',
-                paddingLeft: isPlayerFullscreen ? 'max(env(safe-area-inset-left, 0px), 0.75rem)' : '0.75rem',
-                paddingRight: isPlayerFullscreen ? 'max(env(safe-area-inset-right, 0px), 0.75rem)' : '0.75rem',
-              }}
-              className="absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 bg-gradient-to-b from-black/90 via-black/60 to-transparent pb-5 text-xs"
-            >
+          <div className={`flex w-full flex-col ${isPlayerFullscreen ? 'h-full' : ''}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 bg-[#12121a] px-4 py-2 text-xs">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-[#e50914]" />
-                <span className="truncate font-bold text-white drop-shadow">
+                <span className="truncate font-bold text-white">
                   {displayTitle} · {episode.titleAr}
                 </span>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex items-center gap-1.5">
                 {isPlayerFullscreen &&
                   servers.map((srv, idx) => (
                     <button
@@ -1339,10 +1270,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                         setDuration(0)
                         setBufferedEnd(0)
                       }}
-                      className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                      className={`rounded-lg px-2 py-1 text-[10px] font-bold transition ${
                         idx === serverIndex
                           ? 'bg-[#e50914] text-white'
-                          : 'bg-black/55 text-[#d4d4e0] ring-1 ring-white/15 hover:bg-white/20'
+                          : 'bg-white/10 text-[#d4d4e0] hover:bg-white/20'
                       }`}
                     >
                       {srv.name}
@@ -1350,13 +1281,8 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   ))}
                 <button
                   type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    void toggleFullscreen()
-                  }}
-                  className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/15 hover:bg-white/20"
+                  onClick={() => void toggleFullscreen()}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
                   aria-label={isPlayerFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
                 >
                   {isPlayerFullscreen ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
@@ -1371,7 +1297,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                     onTouchStart={stopCloseEvent}
                     onTouchEnd={handleCloseClick}
                     onClick={handleCloseClick}
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/15 hover:bg-[#e50914]"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-[#e50914]"
                     aria-label="إغلاق المشغل"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -1379,46 +1305,35 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 )}
               </div>
             </div>
+            <div className={`relative w-full overflow-hidden bg-black ${isPlayerFullscreen ? 'min-h-0 flex-1' : 'aspect-video'}`}>
+              <iframe
+                title={`${displayTitle} - ${episode.titleAr}`}
+                src={activeServer.url}
+                className="h-full w-full border-0"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allowFullScreen
+              />
+            </div>
           </div>
         ) : (
-          <div
-            dir="ltr"
-            className={`relative w-full max-w-none overflow-hidden bg-black ${
-              isPlayerFullscreen ? 'h-full flex-1' : 'aspect-video'
-            }`}
-          >
-            {/* Video / YouTube layer fills 100% of solid black container with zero layout shift */}
+          <div className={`relative w-full overflow-hidden bg-black ${isPlayerFullscreen ? 'h-full flex-1' : 'aspect-video'}`}>
             {isYoutubeServer ? (
-              youtubeVideoId ? (
-                <iframe
-                  key={`${episode.id}-${youtubeVideoId}-${ytRetryKey}`}
-                  ref={ytIframeRef}
-                  id={`yt-player-${episode.id}-${ytRetryKey}`}
-                  src={youtubeEmbedUrl}
-                  title={`${displayTitle} - ${episode.titleAr}`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                  allowFullScreen
-                  referrerPolicy="strict-origin-when-cross-origin"
+              <div className="flex h-full w-full items-center justify-center overflow-hidden bg-black">
+                <div
+                  ref={ytHostRef}
                   style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'block',
-                    width: '100%',
-                    height: '100%',
-                    border: 0,
-                    backgroundColor: '#000',
-                    transformOrigin:
-                      !isPlayerFullscreen || videoFitMode === 'contain'
-                        ? 'center center'
-                        : 'center 85%',
+                    transformOrigin: videoFitMode === 'contain' ? 'center center' : 'center 88%',
                     transform:
                       !isPlayerFullscreen || videoFitMode === 'contain'
-                        ? 'none'
-                        : 'scale(1.12)',
+                        ? 'scale(1)'
+                        : videoFitMode === 'smart'
+                          ? 'scale(1.12)'
+                          : 'scale(1.22)',
                   }}
-                  className="bg-black transition-transform duration-300"
+                  className="pointer-events-none aspect-video max-h-full w-full max-w-full bg-black transition-transform duration-300 [&_iframe]:pointer-events-none [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0"
                 />
-              ) : null
+              </div>
             ) : (
               <video
                 ref={videoRef}
@@ -1447,248 +1362,55 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   setErrorMsg('تعذر تحميل الفيديو من هذا السيرفر. يرجى تجربة سيرفر آخر.')
                 }}
                 style={{
-                  objectFit: videoFitMode === 'contain' ? 'contain' : 'cover',
                   objectPosition: videoFitMode === 'contain' ? 'center center' : 'center bottom',
+                  transformOrigin: videoFitMode === 'contain' ? 'center center' : 'center 88%',
+                  transform: videoFitMode === 'smart' ? 'scale(1.12)' : 'scale(1)',
                 }}
-                className="absolute inset-0 h-full w-full border-0 bg-black"
+                className={`h-full w-full bg-black transition-transform duration-300 ${
+                  videoFitMode === 'cover' ? 'object-cover' : 'object-contain'
+                }`}
               />
             )}
 
-            {/* Auto-hiding top overlay bar (floats over top edge so iframe height NEVER jumps or shrinks) */}
+            {/* Click / double-tap interaction layer */}
             <div
-              dir="rtl"
-              aria-hidden={!(controlsVisible || errorMsg || openMenu !== 'none')}
-              onPointerDown={(e) => e.stopPropagation()}
-              style={{
-                paddingTop: isPlayerFullscreen ? 'max(env(safe-area-inset-top, 0px), 0.5rem)' : '0.5rem',
-                paddingLeft: isPlayerFullscreen ? 'max(env(safe-area-inset-left, 0px), 0.75rem)' : '0.75rem',
-                paddingRight: isPlayerFullscreen ? 'max(env(safe-area-inset-right, 0px), 0.75rem)' : '0.75rem',
-              }}
-              className={`absolute inset-x-0 top-0 z-30 flex flex-col gap-1.5 bg-gradient-to-b from-black/92 via-black/70 to-transparent pb-5 transition-opacity duration-200 ${
-                controlsVisible || errorMsg || openMenu !== 'none'
-                  ? 'visible opacity-100'
-                  : 'invisible pointer-events-none opacity-0'
-              }`}
-            >
-              {/* Row 1: Title (never crushed) + core navigation & player controls + Close (X) */}
-              <div className="flex w-full min-w-0 items-center justify-between gap-2">
-                <div className="min-w-0 flex-1 text-right">
-                  <p className="truncate text-[10px] font-bold text-[#f5b301] drop-shadow sm:text-[11px]">
-                    {displayTitle}
-                  </p>
-                  <p className="truncate text-xs font-extrabold text-white drop-shadow sm:text-sm">
-                    {episode.titleAr}
-                  </p>
-                </div>
+              onClick={handleSurfaceClick}
+              className="absolute inset-0 z-10 cursor-pointer select-none"
+              aria-label="منطقة التحكم بالمشغل"
+            />
 
-                <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-                  {/* In-player Previous / Next / Episodes Switcher */}
-                  <button
-                    type="button"
-                    aria-disabled={!prevEpisode}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      switchToEpisode(prevEpisode, 'prev')
-                    }}
-                    className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-[10px] font-bold backdrop-blur-md transition ${
-                      prevEpisode
-                        ? 'bg-black/60 text-white ring-1 ring-white/15 hover:bg-white/20'
-                        : 'cursor-not-allowed bg-black/35 text-white/35'
-                    }`}
-                    title={prevEpisode ? `السابقة: ${prevEpisode.titleAr}` : 'أول حلقة'}
-                    aria-label="الحلقة السابقة"
-                  >
-                    <ChevronRight className="h-3.5 w-3.5" />
-                    <span className="hidden md:inline">السابقة</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-disabled={!nextEpisode}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      switchToEpisode(nextEpisode, 'next')
-                    }}
-                    className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-[10px] font-extrabold transition sm:px-2.5 ${
-                      nextEpisode
-                        ? 'bg-[#e50914] text-white shadow-sm shadow-[#e50914]/40 hover:bg-[#ff1f2b]'
-                        : 'cursor-not-allowed bg-black/35 text-white/35'
-                    }`}
-                    title={nextEpisode ? `التالية: ${nextEpisode.titleAr}` : 'آخر حلقة متوفرة'}
-                    aria-label="الحلقة التالية"
-                  >
-                    <span className="hidden sm:inline">الحلقة التالية</span>
-                    <span className="sm:hidden">التالية</span>
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                  </button>
-
-                  {drama.episodes.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setOpenMenu((m) => (m === 'episodes' ? 'none' : 'episodes'))
-                      }}
-                      className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-[10px] font-bold backdrop-blur-md transition ${
-                        openMenu === 'episodes'
-                          ? 'bg-[#f5b301] text-[#0b0b0f]'
-                          : 'bg-black/60 text-white/95 ring-1 ring-white/15 hover:bg-white/20'
-                      }`}
-                      title="قائمة الحلقات"
-                      aria-label="قائمة الحلقات"
-                    >
-                      <List className="h-3.5 w-3.5" />
-                      <span className="hidden md:inline">الحلقات</span>
-                    </button>
-                  )}
-
-                  {isYoutubeServer && (
-                    <>
-                      {renderFitModeButton(true)}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setOpenMenu((m) => (m === 'subtitles' ? 'none' : 'subtitles'))
-                        }}
-                        className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-[10px] font-bold backdrop-blur-md transition ${
-                          openMenu === 'subtitles' || activeTrackId
-                            ? 'bg-[#e50914]/35 text-[#f5b301] ring-1 ring-[#f5b301]/40'
-                            : 'bg-black/60 text-white/95 ring-1 ring-white/15 hover:bg-white/20'
-                        }`}
-                        title="CC / الترجمة"
-                        aria-label="CC / الترجمة"
-                      >
-                        <Captions className="h-3.5 w-3.5 shrink-0" />
-                        <span>CC</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setOpenMenu((m) => (m === 'settings' ? 'none' : 'settings'))
-                        }}
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full backdrop-blur-md transition ${
-                          openMenu === 'settings'
-                            ? 'bg-[#e50914] text-white'
-                            : 'bg-black/60 text-white/95 ring-1 ring-white/15 hover:bg-white/20'
-                        }`}
-                        aria-label="إعدادات السرعة والجودة"
-                        title="السرعة والجودة"
-                      >
-                        <Settings2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void toggleFullscreen()
-                        }}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/60 text-white/95 ring-1 ring-white/15 backdrop-blur-md transition hover:bg-white/20"
-                        aria-label={isPlayerFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
-                        title={isPlayerFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
-                      >
-                        {isPlayerFullscreen ? (
-                          <Minimize className="h-3.5 w-3.5" />
-                        ) : (
-                          <Maximize className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </>
-                  )}
-
-                  {isPlayerFullscreen && onClose && (
-                    <button
-                      type="button"
-                      onMouseDown={stopCloseEvent}
-                      onMouseUp={stopCloseEvent}
-                      onPointerDown={stopCloseEvent}
-                      onPointerUp={stopCloseEvent}
-                      onTouchStart={stopCloseEvent}
-                      onTouchEnd={handleCloseClick}
-                      onClick={handleCloseClick}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/70 text-white ring-1 ring-white/25 backdrop-blur-md transition hover:bg-[#e50914] sm:h-8 sm:w-8"
-                      aria-label="إغلاق المشغل"
-                      title="إغلاق المشغل"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Row 2: Compact fullscreen server chips (never crowds Row 1 controls) */}
-              {isPlayerFullscreen && servers.length > 1 && (
-                <div className="flex w-full items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {servers.map((srv, idx) => (
-                    <button
-                      key={srv.id}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setServerIndex(idx)
-                        setErrorMsg(null)
-                        setPlaying(false)
-                        setCurrentTime(0)
-                        setDuration(0)
-                        setBufferedEnd(0)
-                      }}
-                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold backdrop-blur-md transition ${
-                        idx === serverIndex
-                          ? 'bg-[#e50914] text-white'
-                          : 'bg-black/55 text-white/85 ring-1 ring-white/15 hover:bg-white/20 hover:text-white'
-                      }`}
-                    >
-                      {srv.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Click / double-tap interaction layer (HTML5/HLS only so YouTube native clicks work cleanly) */}
-            {!isYoutubeServer && (
-              <div
-                onClick={handleSurfaceClick}
-                className="absolute inset-0 z-10 cursor-pointer select-none"
-                aria-label="منطقة التحكم بالمشغل"
-              />
-            )}
-
-            {/* Loading spinner (HTML5/HLS only — never overlap YouTube native spinner) */}
-            {!isYoutubeServer && loading && !errorMsg && (
+            {/* Loading spinner */}
+            {loading && !errorMsg && (
               <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/35">
                 <div className="h-12 w-12 animate-spin rounded-full border-4 border-white/20 border-t-[#e50914]" />
               </div>
             )}
 
-            {/* Double-tap seek feedback (HTML5/HLS only) */}
-            {!isYoutubeServer && (
-              <AnimatePresence>
-                {doubleTapFeedback && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.7 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 1.2 }}
-                    className={`pointer-events-none absolute top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-full bg-black/65 px-5 py-3 text-white backdrop-blur-md ${
-                      doubleTapFeedback === 'right' ? 'right-8' : 'left-8'
-                    }`}
-                  >
-                    {doubleTapFeedback === 'right' ? (
-                      <RotateCw className="h-6 w-6 text-[#f5b301]" />
-                    ) : (
-                      <RotateCcw className="h-6 w-6 text-[#f5b301]" />
-                    )}
-                    <span className="text-xs font-bold">
-                      {doubleTapFeedback === 'right' ? '+10 ث' : '-10 ث'}
-                    </span>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            )}
+            {/* Double-tap seek feedback */}
+            <AnimatePresence>
+              {doubleTapFeedback && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.7 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 1.2 }}
+                  className={`pointer-events-none absolute top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-full bg-black/65 px-5 py-3 text-white backdrop-blur-md ${
+                    doubleTapFeedback === 'right' ? 'right-8' : 'left-8'
+                  }`}
+                >
+                  {doubleTapFeedback === 'right' ? (
+                    <RotateCw className="h-6 w-6 text-[#f5b301]" />
+                  ) : (
+                    <RotateCcw className="h-6 w-6 text-[#f5b301]" />
+                  )}
+                  <span className="text-xs font-bold">
+                    {doubleTapFeedback === 'right' ? '+10 ث' : '-10 ث'}
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-            {/* Big center play indicator (HTML5/HLS only — never overlap YouTube native play button) */}
-            {!isYoutubeServer && !playing && !loading && !errorMsg && (
+            {/* Big center play indicator when paused */}
+            {!playing && !loading && !errorMsg && (
               <button
                 type="button"
                 onClick={togglePlay}
@@ -1706,11 +1428,9 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                 style={{
                   paddingLeft: 'max(env(safe-area-inset-left, 0px), 1rem)',
                   paddingRight: 'max(env(safe-area-inset-right, 0px), 1rem)',
-                  bottom: isYoutubeServer
-                    ? `calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + ${Math.max(58, settings.subtitleStyle.bottomOffset)}px)`
-                    : controlsVisible
-                      ? `calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + ${Math.max(88, settings.subtitleStyle.bottomOffset + 20)}px)`
-                      : `calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + ${Math.max(12, settings.subtitleStyle.bottomOffset - 28)}px)`,
+                  bottom: controlsVisible
+                    ? `calc(max(env(safe-area-inset-bottom, 0px), 0.75rem) + ${Math.max(92, settings.subtitleStyle.bottomOffset + 24)}px)`
+                    : `calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + ${Math.max(16, settings.subtitleStyle.bottomOffset - 24)}px)`,
                 }}
               >
                 <p
@@ -1729,7 +1449,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               </div>
             )}
 
-            {/* Floating Skip Intro Button (upper-left corner so it NEVER overlaps bottom Arabic subtitles) */}
+            {/* Floating Skip Intro Button (inside safe-area, above controls bar) */}
             <AnimatePresence>
               {showSkipIntro && !errorMsg && (
                 <motion.button
@@ -1737,22 +1457,12 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   initial={{ opacity: 0, x: -16 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -16 }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    seekToTime(introEndSeconds)
-                  }}
+                  onClick={() => seekToTime(introEndSeconds)}
                   style={{
-                    top:
-                      controlsVisible || errorMsg || openMenu !== 'none'
-                        ? `calc(max(env(safe-area-inset-top, 0px), 0.5rem) + ${
-                            isPlayerFullscreen && servers.length > 1 ? '5.5rem' : '3.5rem'
-                          })`
-                        : 'max(env(safe-area-inset-top, 0px), 0.75rem)',
-                    left: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
+                    bottom: 'calc(max(env(safe-area-inset-bottom, 0px), 0.75rem) + 5.75rem)',
+                    left: 'max(env(safe-area-inset-left, 0px), 1rem)',
                   }}
-                  className="absolute z-40 flex items-center gap-2 rounded-xl border border-white/30 bg-black/80 px-3.5 py-2 text-xs font-extrabold text-white shadow-2xl backdrop-blur-md transition-[top,background-color,border-color] duration-200 hover:border-[#f5b301] hover:bg-[#e50914] sm:text-sm"
+                  className="absolute z-40 flex items-center gap-2 rounded-xl border border-white/35 bg-black/75 px-4 py-2.5 text-xs font-extrabold text-white shadow-2xl backdrop-blur-md transition hover:border-[#f5b301] hover:bg-[#e50914] sm:text-sm"
                 >
                   <FastForward className="h-4 w-4 shrink-0 text-[#f5b301]" />
                   <span>تخطي المقدمة</span>
@@ -1760,89 +1470,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               )}
             </AnimatePresence>
 
-            {/* Floating Next Episode prompt when approaching end of episode */}
-            <AnimatePresence>
-              {showNearEndNextPrompt && nextEpisode && !errorMsg && (
-                <motion.div
-                  dir="rtl"
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 12 }}
-                  style={{
-                    bottom: isYoutubeServer
-                      ? 'calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + 4.75rem)'
-                      : 'calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + 5.5rem)',
-                    left: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
-                  }}
-                  className="absolute z-40 flex items-center gap-2 rounded-2xl border border-white/20 bg-black/85 px-3 py-2 shadow-2xl backdrop-blur-md"
-                >
-                  <button
-                    type="button"
-                    onClick={() => switchToEpisode(nextEpisode, 'next')}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#e50914] px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#ff1f2b]"
-                  >
-                    <SkipForward className="h-3.5 w-3.5" />
-                    <span>الحلقة التالية ({nextEpisode.number})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDismissedNextPrompt(true)}
-                    aria-label="إخفاء"
-                    className="rounded-lg p-1 text-white/60 transition hover:bg-white/10 hover:text-white"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* End-of-Series Notice when last episode finishes */}
-            <AnimatePresence>
-              {seriesEndedNotice && !nextEpisode && (
-                <motion.div
-                  dir="rtl"
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-black/80 p-6 text-center backdrop-blur-md"
-                >
-                  <p className="text-xs font-bold text-[#f5b301]">نهاية المسلسل</p>
-                  <h4 className="mt-1 text-lg font-extrabold text-white">
-                    وصلت إلى آخر حلقة متوفرة
-                  </h4>
-                  <p className="mt-1.5 text-xs text-[#a3a3b5]">{displayTitle}</p>
-                  <div className="mt-5 flex items-center gap-2.5">
-                    {drama.episodes.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSeriesEndedNotice(false)
-                          setOpenMenu('episodes')
-                        }}
-                        className="rounded-full bg-white/12 px-5 py-2 text-xs font-bold text-white hover:bg-white/20"
-                      >
-                        عرض الحلقات
-                      </button>
-                    )}
-                    {onClose && (
-                      <button
-                        type="button"
-                        onClick={handleCloseClick}
-                        className="rounded-full bg-[#e50914] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#ff1f2b]"
-                      >
-                        إغلاق المشغل
-                      </button>
-                    )}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
             {/* Next Episode Auto-Play Countdown Overlay */}
             <AnimatePresence>
               {nextCountdown !== null && nextEpisode && (
                 <motion.div
-                  dir="rtl"
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0 }}
@@ -1860,7 +1491,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                   <div className="mt-5 flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => switchToEpisode(nextEpisode, 'next')}
+                      onClick={() => {
+                        setNextCountdown(null)
+                        onSelectEpisode(nextEpisode)
+                      }}
                       className="inline-flex items-center gap-2 rounded-full bg-[#e50914] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#ff1f2b]"
                     >
                       <Play className="h-4 w-4 fill-white" />
@@ -1880,7 +1514,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
             {/* Error state overlay */}
             {errorMsg && (
-              <div dir="rtl" className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#0b0b0f]/95 p-6 text-center">
+              <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#0b0b0f]/95 p-6 text-center">
                 <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-[#e50914]/15 text-[#e50914]">
                   <AlertTriangle className="h-7 w-7" />
                 </span>
@@ -1916,86 +1550,83 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               </div>
             )}
 
-            {/* Quick Episodes Picker Popover inside player */}
-            {openMenu === 'episodes' && (
-              <div
-                dir="rtl"
-                onPointerDown={(e) => e.stopPropagation()}
-                style={{
-                  top: `calc(max(env(safe-area-inset-top, 0px), 0.5rem) + ${isPlayerFullscreen && servers.length > 1 ? '5.5rem' : '3.5rem'})`,
-                  left: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
-                }}
-                className="absolute z-[10010] max-h-[65vh] w-64 overflow-y-auto rounded-2xl border border-white/15 bg-[#15151d]/98 p-3 text-right shadow-2xl backdrop-blur-xl"
-              >
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-white">
-                    حلقات المسلسل ({drama.episodes.length})
-                  </span>
+            {/* Top info bar (safe-area padded so controls never hide under camera notch) */}
+            <div
+              aria-hidden={!(controlsVisible || errorMsg)}
+              style={
+                controlsVisible || errorMsg
+                  ? {
+                      paddingTop: 'max(env(safe-area-inset-top, 0px), 0.75rem)',
+                      paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
+                      paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
+                    }
+                  : { padding: 0 }
+              }
+              className={`absolute inset-x-0 top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/95 via-black/75 to-transparent pb-7 transition-opacity duration-300 sm:px-4 ${
+                controlsVisible || errorMsg
+                  ? 'visible opacity-100'
+                  : 'invisible pointer-events-none opacity-0'
+              }`}
+            >
+              <div className="min-w-0 text-right">
+                <p className="truncate text-xs font-bold text-[#f5b301]">{displayTitle}</p>
+                <p className="truncate text-sm font-extrabold text-white">{episode.titleAr}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isPlayerFullscreen &&
+                  servers.map((srv, idx) => (
+                    <button
+                      key={srv.id}
+                      type="button"
+                      onClick={() => {
+                        setServerIndex(idx)
+                        setErrorMsg(null)
+                        setPlaying(false)
+                        setCurrentTime(0)
+                        setDuration(0)
+                        setBufferedEnd(0)
+                      }}
+                      className={`rounded-full px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition ${
+                        idx === serverIndex
+                          ? 'bg-[#e50914] text-white shadow-md shadow-[#e50914]/35'
+                          : 'bg-black/65 text-white/85 ring-1 ring-white/15 hover:bg-white/20 hover:text-white'
+                      }`}
+                    >
+                      {srv.name}
+                    </button>
+                  ))}
+                <span className="rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-bold text-white/95 ring-1 ring-white/15 backdrop-blur-md">
+                  {isYoutubeServer
+                    ? `YouTube API${activeServer?.quality ? ` · ${activeServer.quality}` : ''}`
+                    : activeServer?.quality || activeServer?.type.toUpperCase()}
+                </span>
+                {isPlayerFullscreen && onClose && (
                   <button
                     type="button"
-                    onClick={() => setOpenMenu('none')}
-                    className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white"
-                    aria-label="إغلاق قائمة الحلقات"
+                    onMouseDown={stopCloseEvent}
+                    onMouseUp={stopCloseEvent}
+                    onPointerDown={stopCloseEvent}
+                    onPointerUp={stopCloseEvent}
+                    onTouchStart={stopCloseEvent}
+                    onTouchEnd={handleCloseClick}
+                    onClick={handleCloseClick}
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-[#e50914]"
+                    aria-label="إغلاق المشغل"
+                    title="إغلاق المشغل"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
-                </div>
-                <div className="space-y-1">
-                  {drama.episodes.map((ep) => {
-                    const isCurrent = ep.id === episode.id
-                    return (
-                      <button
-                        key={ep.id}
-                        type="button"
-                        onClick={() => switchToEpisode(ep, 'list')}
-                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
-                          isCurrent
-                            ? 'bg-[#e50914] text-white'
-                            : 'bg-white/5 text-[#d4d4e0] hover:bg-white/12 hover:text-white'
-                        }`}
-                      >
-                        <span className="truncate">{ep.titleAr}</span>
-                        <span className="shrink-0 text-[10px] opacity-80 tabular-nums">
-                          #{ep.number}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
+                )}
               </div>
-            )}
+            </div>
 
-            {/* Subtle wake button for YouTube when separated header auto-hides */}
-            {isYoutubeServer && !controlsVisible && !errorMsg && openMenu === 'none' && (
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  wakeControls()
-                }}
-                style={{
-                  top: 'max(env(safe-area-inset-top, 0px), 0.5rem)',
-                  right: 'max(env(safe-area-inset-right, 0px), 0.5rem)',
-                }}
-                className="absolute z-[10000] flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-3 text-[11px] font-bold text-white/95 backdrop-blur-md transition hover:bg-black/85"
-                aria-label="إظهار أدوات المشغل"
-              >
-                <Settings2 className="h-3.5 w-3.5 text-[#f5b301]" />
-                <span>أدوات</span>
-              </button>
-            )}
-
-            {/* Bottom controls overlay (HTML5/HLS only — YouTube uses its native bottom controls bar with zero overlap) */}
-            {!isYoutubeServer && (
+            {/* Bottom controls overlay (completely invisible with zero padding when hidden so bottom subtitles are never occluded) */}
             <div
-              dir="rtl"
               aria-hidden={!controlsVisible}
               style={
                 controlsVisible
                   ? {
-                      paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 0.5rem)',
+                      paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 0.75rem)',
                       paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
                       paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
                     }
@@ -2003,7 +1634,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
               }
               className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black via-black/85 to-transparent transition-opacity duration-300 ${
                 controlsVisible
-                  ? 'visible pt-10 opacity-100'
+                  ? 'visible pt-12 opacity-100'
                   : 'invisible pointer-events-none pt-0 opacity-0'
               }`}
             >
@@ -2117,7 +1748,35 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
                 {/* Left group (in RTL): fit mode, subtitles, settings, PiP, fullscreen */}
                 <div className="relative flex items-center gap-1 sm:gap-1.5">
-                  {renderFitModeButton(false)}
+                  {(() => {
+                    const currentFitIdx = FIT_MODES.findIndex((m) => m.id === videoFitMode)
+                    const currentFit = FIT_MODES[currentFitIdx] ?? FIT_MODES[1]
+                    const nextFit = FIT_MODES[(currentFitIdx + 1) % FIT_MODES.length]
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoFitMode(nextFit.id)
+                          notify('info', nextFit.toast)
+                        }}
+                        className={`flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition ${
+                          videoFitMode === 'contain'
+                            ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40'
+                            : videoFitMode === 'smart'
+                              ? 'bg-[#f5b301]/20 text-[#f5b301] ring-1 ring-[#f5b301]/40'
+                              : 'bg-[#e50914]/25 text-white ring-1 ring-[#e50914]/50'
+                        }`}
+                        aria-label={`وضع الأبعاد: ${currentFit.label} — اضغط للتبديل إلى ${nextFit.label}`}
+                        title={`${currentFit.label} (اضغط للتبديل إلى ${nextFit.label})`}
+                      >
+                        <Scan className="h-3.5 w-3.5 shrink-0" />
+                        <span className="whitespace-nowrap">
+                          <span className="sm:hidden">{currentFit.shortLabel}</span>
+                          <span className="hidden sm:inline">{currentFit.label}</span>
+                        </span>
+                      </button>
+                    )
+                  })()}
 
                   <button
                     type="button"
@@ -2150,15 +1809,17 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                     <Settings2 className="h-4 w-4" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={togglePiP}
-                    className="hidden h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 sm:flex"
-                    aria-label="وضع صورة داخل صورة"
-                    title="صورة داخل صورة (PiP)"
-                  >
-                    <PictureInPicture2 className="h-4 w-4" />
-                  </button>
+                  {!isYoutubeServer && (
+                    <button
+                      type="button"
+                      onClick={togglePiP}
+                      className="hidden h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15 sm:flex"
+                      aria-label="وضع صورة داخل صورة"
+                      title="صورة داخل صورة (PiP)"
+                    >
+                      <PictureInPicture2 className="h-4 w-4" />
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -2173,23 +1834,10 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                       <Maximize className="h-4 w-4" />
                     )}
                   </button>
-                </div>
-              </div>
-            </div>
-            )}
 
-            {/* Shared Subtitles Menu Popover (positions top-left for YouTube, bottom-left for HTML5/HLS) */}
-            {openMenu === 'subtitles' && (
-              <div
-                onPointerDown={(e) => e.stopPropagation()}
-                style={{
-                  left: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
-                  ...(isYoutubeServer
-                    ? { top: `calc(max(env(safe-area-inset-top, 0px), 0.5rem) + ${isPlayerFullscreen && servers.length > 1 ? '5.5rem' : '3.5rem'})` }
-                    : { bottom: 'calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + 4.75rem)' }),
-                }}
-                className="absolute z-[10010] max-h-[65vh] w-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#15151d]/98 p-3.5 text-right shadow-2xl backdrop-blur-xl"
-              >
+                  {/* Subtitles Menu Popover */}
+                  {openMenu === 'subtitles' && (
+                    <div className="absolute bottom-11 left-0 z-[60] max-h-[65vh] w-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#15151d]/98 p-3.5 text-right shadow-2xl backdrop-blur-xl">
                       <div className="mb-2.5 flex items-center justify-between">
                         <span className="text-xs font-extrabold text-white">CC / الترجمة العربية</span>
                         <button
@@ -2384,16 +2032,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
 
                   {/* Settings Menu Popover (Speed + Quality + Autoplay) */}
                   {openMenu === 'settings' && (
-                    <div
-                      onPointerDown={(e) => e.stopPropagation()}
-                      style={{
-                        left: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
-                        ...(isYoutubeServer
-                          ? { top: `calc(max(env(safe-area-inset-top, 0px), 0.5rem) + ${isPlayerFullscreen && servers.length > 1 ? '5.5rem' : '3.5rem'})` }
-                          : { bottom: 'calc(max(env(safe-area-inset-bottom, 0px), 0.5rem) + 4.75rem)' }),
-                      }}
-                      className="absolute z-[10010] w-64 rounded-2xl border border-white/15 bg-[#15151d]/98 p-3.5 text-right shadow-2xl backdrop-blur-xl"
-                    >
+                    <div className="absolute bottom-11 left-0 z-50 w-64 rounded-2xl border border-white/12 bg-[#15151d]/95 p-3.5 text-right shadow-2xl backdrop-blur-xl">
                       <p className="mb-2 text-xs font-extrabold text-white">سرعة التشغيل</p>
                       <div className="mb-3 grid grid-cols-3 gap-1.5">
                         {SPEED_OPTIONS.map((spd) => (
@@ -2488,6 +2127,9 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
                       </div>
                     </div>
                   )}
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -2498,7 +2140,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         <button
           type="button"
           disabled={!prevEpisode}
-          onClick={() => switchToEpisode(prevEpisode, 'prev')}
+          onClick={() => prevEpisode && onSelectEpisode(prevEpisode)}
           className="inline-flex items-center gap-1.5 rounded-xl bg-white/6 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/12 disabled:cursor-not-allowed disabled:opacity-35"
         >
           <ChevronRight className="h-4 w-4" />
@@ -2513,7 +2155,7 @@ export function VideoPlayer({ drama, episode, onSelectEpisode, onClose }: VideoP
         <button
           type="button"
           disabled={!nextEpisode}
-          onClick={() => switchToEpisode(nextEpisode, 'next')}
+          onClick={() => nextEpisode && onSelectEpisode(nextEpisode)}
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#e50914] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#ff1f2b] disabled:cursor-not-allowed disabled:opacity-35"
         >
           <span>الحلقة التالية</span>
