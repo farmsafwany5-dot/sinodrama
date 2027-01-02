@@ -41,6 +41,7 @@ import {
   getSourceMaterial,
 } from '../utils/dramaMeta'
 import { slugifyCharacter } from '../utils/characters'
+import { formatNumber } from '../utils/format'
 import { formatRatingTen, ratingToPercent, toTenScale } from '../utils/rating'
 import { trackEvent } from '../services/analytics'
 
@@ -361,7 +362,7 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
                   />
                   <span>{userState.liked ? 'أعجبني' : 'إعجاب'}</span>
                   <span className="rounded-full bg-black/25 px-2 py-0.5 tabular-nums">
-                    {displayLikesCount.toLocaleString('ar-EG')}
+                    {formatNumber(displayLikesCount)}
                   </span>
                 </button>
 
@@ -668,12 +669,12 @@ export function DramaDetailsPage({ dramaId }: DramaDetailsPageProps) {
               />
               <StatTile
                 label="إجمالي الإعجابات"
-                value={displayLikesCount.toLocaleString('ar-EG')}
+                value={formatNumber(displayLikesCount)}
                 accent="text-[#ff6b72]"
               />
               <StatTile
                 label="إجمالي المشاهدات"
-                value={drama.viewsCount.toLocaleString('ar-EG')}
+                value={formatNumber(drama.viewsCount)}
                 accent="text-sky-300"
               />
             </div>

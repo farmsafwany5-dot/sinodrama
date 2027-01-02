@@ -4,6 +4,7 @@ import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
 import { STATUS_LABELS } from '../types'
 import { getArabRating, getDisplayTitle } from '../utils/dramaMeta'
+import { formatNumber } from '../utils/format'
 import { formatRatingTen, toTenScale } from '../utils/rating'
 
 function formatCount(n: number): string {
@@ -220,7 +221,7 @@ export function TopRankingPage() {
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#ff7b82] tabular-nums">
                     <Heart className="h-3.5 w-3.5 fill-[#e50914] text-[#e50914]" />
-                    {drama.likesCount.toLocaleString('ar-EG')}
+                    {formatNumber(drama.likesCount)}
                   </span>
                   <span className="hidden items-center gap-1 text-[#a3a3b5] tabular-nums sm:inline-flex">
                     <Eye className="h-3.5 w-3.5" />

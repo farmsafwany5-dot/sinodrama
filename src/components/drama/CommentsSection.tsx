@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Loader2, LogIn, MessageSquare, Send, Star, Trash2 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
+import { formatDate } from '../../utils/format'
 import { formatRatingTen } from '../../utils/rating'
 import type { UserComment } from '../../types'
 
@@ -133,7 +134,7 @@ export function CommentsSection({
                         )}
                       </div>
                       <span className="block text-[10px] text-[#6b6b80]">
-                        {new Date(c.createdAt).toLocaleDateString('ar-EG')}
+                        {formatDate(c.createdAt)}
                       </span>
                     </div>
                   </div>

@@ -4,6 +4,7 @@ import { SmartImage } from '../components/common/SmartImage'
 import { useApp } from '../context/AppContext'
 import { STATUS_LABELS, WEEK_DAYS } from '../types'
 import { getDisplayTitle, getEpisodeDuration, getReleaseDay } from '../utils/dramaMeta'
+import { formatArabicWorksCount } from '../utils/format'
 import { formatRatingTen } from '../utils/rating'
 
 export function SchedulePage() {
@@ -85,7 +86,7 @@ export function SchedulePage() {
                   <span>{day}</span>
                 </h2>
                 <span className="rounded-full bg-white/8 px-2.5 py-0.5 text-[11px] font-bold text-[#a3a3b5]">
-                  {items.length} عمل
+                  {formatArabicWorksCount(items.length)}
                 </span>
               </div>
 

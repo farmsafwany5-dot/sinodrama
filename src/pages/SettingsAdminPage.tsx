@@ -37,6 +37,7 @@ import { useApp } from '../context/AppContext'
 import { fetchAppStats, getMeasurementId } from '../services/analytics'
 import type { AppUsageStats } from '../services/analytics'
 import { enablePushNotifications, getSavedFcmToken } from '../services/notifications'
+import { formatNumber } from '../utils/format'
 import {
   exportAsJson,
   exportDramasAsCsv,
@@ -387,7 +388,7 @@ export function SettingsAdminPage() {
               }
               className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2.5 text-sm text-white focus:border-[#e50914] focus:outline-none"
             >
-              <option value="auto">تلقائي (مُوصى به)</option>
+              <option value="auto">تلقائي (موصى به)</option>
               <option value="1080p">1080p HD</option>
               <option value="720p">720p</option>
               <option value="480p">480p</option>
@@ -396,9 +397,9 @@ export function SettingsAdminPage() {
           </label>
         </div>
 
-        <div className="mt-4 space-y-3 border-t border-white/8 pt-4">
-          <label className="flex cursor-pointer items-center justify-between gap-4 text-sm font-semibold text-[#d4d4e0]">
-            <div className="min-w-0">
+        <div className="mt-4 max-w-2xl space-y-2.5 border-t border-white/8 pt-4">
+          <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-white/6 bg-[#0b0b0f]/55 px-4 py-3 text-sm font-semibold text-[#d4d4e0] transition hover:border-white/15">
+            <div className="min-w-0 flex-1">
               <p className="font-bold text-white">التشغيل التلقائي للحلقة التالية</p>
               <p className="mt-0.5 text-xs leading-relaxed text-[#6b6b80]">
                 يبدأ عد تنازلي لمدة 5 ثوانٍ لتشغيل الحلقة التالية فور انتهاء الحلقة الحالية
@@ -408,12 +409,16 @@ export function SettingsAdminPage() {
               type="checkbox"
               checked={settings.autoPlayNext}
               onChange={(e) => updateSettings({ autoPlayNext: e.target.checked })}
-              className="h-5 w-5 shrink-0 accent-[#e50914]"
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition-colors after:absolute after:right-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-[#e50914] peer-checked:after:-translate-x-5"
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-4 text-sm font-semibold text-[#d4d4e0]">
-            <div className="min-w-0">
+          <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-white/6 bg-[#0b0b0f]/55 px-4 py-3 text-sm font-semibold text-[#d4d4e0] transition hover:border-white/15">
+            <div className="min-w-0 flex-1">
               <p className="font-bold text-white">تخطي المقدمة تلقائياً</p>
               <p className="mt-0.5 text-xs leading-relaxed text-[#6b6b80]">
                 يتجاوز ثواني المقدمة المحددة لكل مسلسل دون الحاجة للضغط على الزر
@@ -423,7 +428,11 @@ export function SettingsAdminPage() {
               type="checkbox"
               checked={settings.skipIntroAuto}
               onChange={(e) => updateSettings({ skipIntroAuto: e.target.checked })}
-              className="h-5 w-5 shrink-0 accent-[#f5b301]"
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition-colors after:absolute after:right-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-[#f5b301] peer-checked:after:-translate-x-5"
             />
           </label>
         </div>
@@ -659,14 +668,14 @@ export function SettingsAdminPage() {
               <div className="rounded-2xl border border-sky-500/25 bg-sky-500/8 p-3.5">
                 <p className="text-[11px] font-bold text-sky-300">إجمالي الزيارات</p>
                 <p className="mt-1 text-2xl font-black text-white tabular-nums">
-                  {appStats ? appStats.totalVisits.toLocaleString('ar-EG') : '—'}
+                  {appStats ? formatNumber(appStats.totalVisits) : '—'}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#a3a3b5]">stats/app · totalVisits</p>
               </div>
               <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-3.5">
                 <p className="text-[11px] font-bold text-emerald-300">تثبيتات PWA</p>
                 <p className="mt-1 text-2xl font-black text-white tabular-nums">
-                  {appStats ? appStats.totalInstalls.toLocaleString('ar-EG') : '—'}
+                  {appStats ? formatNumber(appStats.totalInstalls) : '—'}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#a3a3b5]">stats/app · totalInstalls</p>
               </div>

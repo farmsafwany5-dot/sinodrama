@@ -7,6 +7,7 @@ import { useApp } from '../context/AppContext'
 import { fetchTmdbPersonFilmography } from '../services/tmdb'
 import type { TmdbPersonCredits } from '../services/tmdb'
 import { aggregateCharacters, getCharacterWorks } from '../utils/characters'
+import { formatNumber } from '../utils/format'
 import { formatRatingTen } from '../utils/rating'
 
 interface CharacterDetailsPageProps {
@@ -117,7 +118,7 @@ export function CharacterDetailsPage({ characterId }: CharacterDetailsPageProps)
               <Heart className={`h-4 w-4 ${liked ? 'fill-[#e50914] text-[#e50914]' : ''}`} />
               <span>{liked ? 'أعجبتني' : 'إعجاب'}</span>
               <span className="rounded-full bg-black/25 px-2 py-0.5 tabular-nums">
-                {totalLikes.toLocaleString('ar-EG')}
+                {formatNumber(totalLikes)}
               </span>
             </button>
 

@@ -844,12 +844,13 @@ export function DramaFormModal({ initialDrama, onClose, onSave }: DramaFormModal
           {/* Core info */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-xs">
-              <span className="font-bold text-[#d4d4e0]">الاسم بالعربية *</span>
+              <span className="font-bold text-[#d4d4e0]">العنوان بالعربية * (يُعرض رئيسياً في البطاقات)</span>
               <input
                 type="text"
                 required
                 value={titleAr}
                 onChange={(e) => setTitleAr(e.target.value)}
+                placeholder="مثال: الحب الخفي"
                 className="w-full rounded-xl border border-white/12 bg-[#0b0b0f] px-3 py-2.5 text-white focus:border-[#e50914] focus:outline-none"
               />
             </label>

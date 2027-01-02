@@ -3,6 +3,7 @@ import { Crown, Film, Heart, Medal, Search, Users } from 'lucide-react'
 import { ActorAvatar } from '../components/common/ActorAvatar'
 import { useApp } from '../context/AppContext'
 import { aggregateCharacters } from '../utils/characters'
+import { formatArabicWorksCount, formatNumber } from '../utils/format'
 
 function formatCount(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
@@ -190,7 +191,7 @@ export function TopCharactersPage() {
                     {actor.role ? `${actor.role} · ` : ''}
                     <span className="inline-flex items-center gap-1">
                       <Film className="inline h-3 w-3" />
-                      {actor.dramaIds.length} عمل
+                      {formatArabicWorksCount(actor.dramaIds.length)}
                     </span>
                   </p>
                 </div>
@@ -209,7 +210,7 @@ export function TopCharactersPage() {
                   }`}
                 >
                   <Heart className={`h-4 w-4 ${liked ? 'fill-[#e50914] text-[#e50914]' : ''}`} />
-                  <span className="tabular-nums">{actor.totalLikes.toLocaleString('ar-EG')}</span>
+                  <span className="tabular-nums">{formatNumber(actor.totalLikes)}</span>
                 </button>
               </article>
             )

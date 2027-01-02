@@ -122,8 +122,7 @@ export function Navbar() {
           {/* Desktop Nav Links */}
           <nav className="hidden items-center gap-1 md:flex" aria-label="التنقل الرئيسي">
             {DESKTOP_LINKS.map((item) => {
-              const active =
-                nav.route === item.route || (nav.route === 'details' && item.route === 'home')
+              const active = nav.route === item.route
               return (
                 <button
                   key={item.route}

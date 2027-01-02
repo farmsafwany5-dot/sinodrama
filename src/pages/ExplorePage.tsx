@@ -4,6 +4,7 @@ import { DramaCard } from '../components/common/DramaCard'
 import { useApp } from '../context/AppContext'
 import { GENRE_OPTIONS, PLATFORM_OPTIONS } from '../types'
 import type { DramaStatus, SortOption } from '../types'
+import { formatArabicWorksCount } from '../utils/format'
 
 export function ExplorePage() {
   const { dramas, nav, searchHistory, addSearchHistory, clearSearchHistory } = useApp()
@@ -259,7 +260,16 @@ export function ExplorePage() {
       {/* Results header */}
       <div className="mb-4 flex items-center justify-between text-xs font-bold text-[#a3a3b5]">
         <span>
-          تم العثور على <strong className="text-white tabular-nums">{filtered.length}</strong> عمل
+          {filtered.length === 0 ? (
+            formatArabicWorksCount(0)
+          ) : (
+            <>
+              تم العثور على{' '}
+              <strong className="text-white tabular-nums">
+                {formatArabicWorksCount(filtered.length)}
+              </strong>
+            </>
+          )}
         </span>
         {hasActiveFilters && (
           <button

@@ -144,6 +144,7 @@ interface AppContextValue {
   // Toasts & Confirm Dialog
   notify: (type: ToastMessage['type'], title: string, description?: string) => void
   dismissToast: (id: string) => void
+  clearToasts: () => void
   confirm: (options: ConfirmDialogState) => Promise<boolean>
 }
 
@@ -449,13 +450,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
+  const clearToasts = useCallback(() => {
+    setToasts([])
+  }, [])
+
   const notify = useCallback(
     (type: ToastMessage['type'], title: string, description?: string) => {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-      setToasts((prev) => [...prev.slice(-3), { id, type, title, description }])
+      setToasts((prev) => [...prev.slice(-2), { id, type, title, description }])
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id))
-      }, 3600)
+      }, 2400)
     },
     [],
   )
@@ -1139,6 +1144,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       clearTmdbCache,
       notify,
       dismissToast,
+      clearToasts,
       confirm,
     }),
     [
@@ -1152,6 +1158,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       buildPersonalBackup,
       clearSearchHistory,
       clearTmdbCache,
+      clearToasts,
       clearWatchHistory,
       comments,
       confirm,
